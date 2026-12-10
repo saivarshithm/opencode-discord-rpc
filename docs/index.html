@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>opencode-discord-rpc • Discord Rich Presence for OpenCode</title>
+  <meta name="description" content="Show your current OpenCode session in your Discord profile with Discord Rich Presence." />
+  <style>
+    :root {
+      --bg: #0f0f12;
+      --card: #1a1a21;
+      --card-hover: #252530;
+      --text: #eaeaea;
+      --muted: #9494a3;
+      --accent: #5865f2;
+      --accent-hover: #4752c4;
+      --border: #2d2d38;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    header {
+      background: #121217;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-inner {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .logo {
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.5px;
+      color: var(--text);
+    }
+    .logo span { color: var(--accent); }
+    nav { margin-left: auto; display: flex; gap: 1.5rem; font-size: 0.95rem; }
+    nav a { color: var(--muted); }
+    nav a:hover { color: var(--text); }
+
+    .hero {
+      padding: 5rem 1.5rem 4rem;
+      text-align: center;
+      background: linear-gradient(180deg, #16161e 0%, #0f0f12 100%);
+      border-bottom: 1px solid var(--border);
+    }
+    .hero h1 {
+      font-size: clamp(2rem, 5vw, 3rem);
+      font-weight: 800;
+      letter-spacing: -1px;
+      margin-bottom: 1rem;
+    }
+    .hero h1 span { color: var(--accent); }
+    .hero p {
+      font-size: clamp(1rem, 2vw, 1.25rem);
+      color: var(--muted);
+      max-width: 620px;
+      margin: 0 auto 2rem;
+    }
+    .hero .cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      background: var(--accent);
+      color: #fff;
+      padding: 0.85rem 1.75rem;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 1rem;
+      box-shadow: 0 4px 12px rgba(88, 101, 242, 0.35);
+    }
+    .hero .cta:hover { background: var(--accent-hover); text-decoration: none; box-shadow: 0 6px 18px rgba(88, 101, 242, 0.45); }
+    .hero .badge {
+      display: inline-block;
+      margin-top: 1rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 0.35rem 0.9rem;
+      border-radius: 999px;
+    }
+
+    section {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem;
+    }
+    .section-title {
+      font-size: 1.75rem;
+      font-weight: 800;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.5px;
+    }
+    .section-subtitle {
+      color: var(--muted);
+      margin-bottom: 2.5rem;
+      font-size: 1.05rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1.25rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+    .card h3 { font-size: 1.1rem; margin-bottom: 0.75rem; color: var(--text); }
+    .card p { color: var(--muted); font-size: 0.95rem; }
+    .card.kind h4 {
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin-bottom: 0.4rem;
+      color: var(--text);
+    }
+    .card.kind .activity {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0f0f12;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.4rem 0.7rem;
+      margin-bottom: 0.5rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.95rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    tr:hover { background: var(--card-hover); }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0f0f12;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.15rem 0.4rem;
+      font-size: 0.9em;
+    }
+    pre {
+      background: #0f0f12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      margin: 1rem 0;
+    }
+    pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: #d4d4d4;
+      font-size: 0.9rem;
+    }
+
+    .step {
+      display: flex;
+      gap: 1rem;
+      align-items: flex-start;
+      margin-bottom: 1.25rem;
+    }
+    .step-number {
+      flex-shrink: 0;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      font-size: 1rem;
+      display: grid;
+      place-items: center;
+    }
+    .step-content h4 { margin-bottom: 0.25rem; color: var(--text); }
+    .step-content p { color: var(--muted); font-size: 0.95rem; margin-bottom: 0.5rem; }
+
+    .callout {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 1.25rem;
+      margin: 1.5rem 0;
+    }
+    .callout h4 { margin-bottom: 0.5rem; color: var(--text); font-size: 1.05rem; }
+    .callout p { color: var(--muted); font-size: 0.95rem; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 640px) {
+      nav { display: none; }
+      .header-inner { padding: 0.75rem 1rem; }
+      section { padding: 2rem 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="logo">opencode<span>-discord-rpc</span></div>
+    <nav>
+      <a href="#install">Install</a>
+      <a href="#client-id">Client ID</a>
+      <a href="#states">States</a>
+      <a href="#config">Config</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <h1>Discord Rich Presence for <span>OpenCode</span></h1>
+  <p>Show what you're working on in OpenCode directly in your Discord profile — just like VS Code Discord RPC.</p>
+  <a href="#install" class="cta">Install the plugin</a>
+  <div class="badge">OpenCode V2 • Discord RPC • MIT</div>
+</div>
+
+<section id="about">
+  <div class="section-title">What it does</div>
+  <div class="section-subtitle">Your Discord activity stays in sync with your OpenCode session.</div>
+  <div class="grid">
+    <div class="card kind">
+      <h4>No session</h4>
+      <div class="activity">OpenCode</div>
+      <p>Idle on the OpenCode home screen.</p>
+    </div>
+    <div class="card kind">
+      <h4>Idling</h4>
+      <div class="activity">Idling in OpenCode</div>
+      <p>Session open, nothing running.</p>
+    </div>
+    <div class="card kind">
+      <h4>Working</h4>
+      <div class="activity">Working in OpenCode</div>
+      <p>A command or task is executing.</p>
+    </div>
+    <div class="card kind">
+      <h4>Using a tool</h4>
+      <div class="activity">Using bash</div>
+      <p>A tool call is in progress (read, write, edit, grep, …).</p>
+    </div>
+    <div class="card kind">
+      <h4>Waiting for input</h4>
+      <div class="activity">Waiting for input</div>
+      <p>OpenCode is asking for permission or a form answer.</p>
+    </div>
+    <div class="card kind">
+      <h4>Session title</h4>
+      <div class="activity">My Project · OpenCode</div>
+      <p>Your session title shows as the activity state.</p>
+    </div>
+  </div>
+</section>
+
+<section id="client-id">
+  <div class="section-title">Why a Discord Client ID is required</div>
+  <div class="section-subtitle">Discord requires every Rich Presence integration to be registered as an application.</div>
+  <div class="callout">
+    <h4>You can't skip this</h4>
+    <p>Even popular VS Code Discord RPC extensions require you to create your own Discord app and paste in a Client ID. This is a Discord platform rule — not something OpenCode or this plugin can bypass.</p>
+    <p>Creating an application is free and takes about 2 minutes.</p>
+  </div>
+  <div class="step">
+    <div class="step-number">1</div>
+    <div class="step-content">
+      <h4>Create a Discord application</h4>
+      <p>Go to the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a> → <strong>New Application</strong> → give it a name (e.g. "OpenCode RPC").</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-number">2</div>
+    <div class="step-content">
+      <h4>Copy the Client ID</h4>
+      <p>Go to <strong>General Information</strong> in your app settings and copy the <strong>Client ID</strong>.</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-number">3</div>
+    <div class="step-content">
+      <h4>(Optional) Add a logo</h4>
+      <p>Go to <strong>Rich Presence → Art Assets</strong> and upload an image named <code>opencode</code> so your activity shows a custom logo.</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-number">4</div>
+    <div class="step-content">
+      <h4>Paste it into OpenCode</h4>
+      <p>Add the Client ID to your OpenCode config (see <a href="#install">Installation</a>) and run <code>/reload</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="section-title">Installation</div>
+  <div class="section-subtitle">Add the plugin to your global OpenCode config.</div>
+  <pre><code class="language-jsonc">{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "opencode-discord-rpc",
+      "options": {
+        "clientId": "YOUR_DISCORD_CLIENT_ID"
+      }
+    }
+  ]
+}</code></pre>
+  <p>Or set the Client ID via environment variable instead of config options:</p>
+  <pre><code class="language-bash">export DISCORD_CLIENT_ID=YOUR_DISCORD_CLIENT_ID</code></pre>
+  <p>Then reload OpenCode:</p>
+  <pre><code class="language-bash">/reload</code></pre>
+  <div class="callout">
+    <h4>Installing directly from GitHub</h4>
+    <p>You can point OpenCode at this repository directly:</p>
+    <pre><code class="language-jsonc">{
+  "plugins": [
+    "https://github.com/opencode-community/opencode-discord-rpc"
+  ]
+}</code></pre>
+  </div>
+</section>
+
+<section id="config">
+  <div class="section-title">Configuration</div>
+  <div class="section-subtitle">The plugin reads <code>clientId</code> from options or environment.</div>
+  <table>
+    <thead>
+      <tr><th>Option</th><th>Env var</th><th>Description</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>clientId</code></td>
+        <td><code>DISCORD_CLIENT_ID</code></td>
+        <td>Your Discord application Client ID (required)</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="section-subtitle" style="margin-top:1.5rem">Plugin options take precedence over the environment variable.</p>
+</section>
+
+<section id="faq">
+  <div class="section-title">FAQ</div>
+  <div class="section-subtitle">Common questions.</div>
+  <div class="callout">
+    <h4>Do I need Discord running?</h4>
+    <p>Yes. The plugin connects to Discord's local IPC pipe. If Discord isn't running, it silently retries in the background until Discord starts.</p>
+  </div>
+  <div class="callout">
+    <h4>Does this work on macOS and Linux?</h4>
+    <p>Yes. It connects to Discord's IPC pipe on Windows (`\\.\pipe\discord-ipc-0`), macOS (`~/Library/Application Support/discord/discord-ipc-0`), and Linux (`$XDG_RUNTIME_DIR/discord-ipc-0`).</p>
+  </div>
+  <div class="callout">
+    <h4>Is my data sent anywhere?</h4>
+    <p>No. Activity is sent only to your local Discord client via IPC. Nothing leaves your machine.</p>
+  </div>
+  <div class="callout">
+    <h4>Can I bundle a Client ID so users don't need one?</h4>
+    <p>No — that violates Discord's Terms of Service and shared Client IDs get revoked. Every user needs their own free Discord application.</p>
+  </div>
+</section>
+
+<footer>
+  opencode-discord-rpc • MIT License • <a href="https://github.com/opencode-community/opencode-discord-rpc" target="_blank" rel="noopener">GitHub</a>
+</footer>
+
+</body>
+</html>
