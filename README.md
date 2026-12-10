@@ -12,23 +12,9 @@ Discord requires every Rich Presence integration to register a free application:
 
 1. Go to https://discord.com/developers/applications → **New Application**
 2. Give it a name (e.g. "OpenCode RPC")
-3. Go to **General Information** → copy the **Client ID**
+3. Go to **General Information** → copy the **Client ID** (a number like `123456789012345678`)
 
-### 2. Set the Client ID (one-time)
-
-**Windows (PowerShell):**
-```powershell
-setx DISCORD_CLIENT_ID "YOUR_CLIENT_ID"
-```
-Restart your terminal after running this.
-
-**macOS / Linux:**
-```bash
-export DISCORD_CLIENT_ID="YOUR_CLIENT_ID"
-```
-Add it to your `~/.bashrc` or `~/.zshrc` to make it permanent.
-
-### 3. Install the plugin
+### 2. Install the plugin
 
 Copy `discord-rpc.js` to your OpenCode plugins folder:
 
@@ -42,29 +28,34 @@ Copy-Item discord-rpc.js "$HOME\.config\opencode\plugins\discord-rpc.js"
 cp discord-rpc.js ~/.config/opencode/plugins/discord-rpc.js
 ```
 
-### 4. Enable it in your config
-
-Add to `~/.config/opencode/opencode.jsonc`:
-
-```jsonc
-{
-  "plugins": [
-    "./plugins/discord-rpc.js"
-  ]
-}
-```
-
-Or use the example config: copy `opencode.jsonc.example` to `~/.config/opencode/opencode.jsonc`.
-
-### 5. Reload OpenCode
+### 3. Reload OpenCode
 
 Run `/reload` in OpenCode.
 
-That's it. Your Discord profile will now show your OpenCode session status.
+### 4. Set up your Client ID inside OpenCode (no env vars!)
 
-## Usage
+Run inside OpenCode:
 
-Run `/discord-rpc setup` inside OpenCode for a quick setup reminder.
+```
+/discord-rpc setup <YourClientID>
+```
+
+Example:
+
+```
+/discord-rpc setup 123456789012345678
+```
+
+Your Client ID is stored in OpenCode's durable storage — set once, works forever. No `setx`, no `export`, no config editing needed.
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `/discord-rpc setup <ClientID>` | Configure your Discord Client ID and connect |
+| `/discord-rpc status` | Check if Rich Presence is configured and connected |
+| `/discord-rpc enable` | Connect to Discord |
+| `/discord-rpc disable` | Disconnect from Discord |
 
 ## Presence states
 
@@ -78,7 +69,7 @@ Run `/discord-rpc setup` inside OpenCode for a quick setup reminder.
 
 ## Uninstall
 
-Remove `./plugins/discord-rpc.js` from your `opencode.jsonc` plugins list and run `/reload`.
+Remove `discord-rpc.js` from `~/.config/opencode/plugins/` and run `/reload`.
 
 ## How it works
 
