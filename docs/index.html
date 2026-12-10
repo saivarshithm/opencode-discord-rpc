@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>opencode-discord-rpc • Discord Rich Presence for OpenCode</title>
+  <title>opencord • Discord Rich Presence for OpenCode</title>
   <meta name="description" content="Show your OpenCode session in your Discord profile with Discord Rich Presence. Single-file plugin, no npm install required." />
   <meta name="theme-color" content="#2f3136" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -20,8 +20,6 @@
       --accent: #5865f2;
       --accent-hover: #4752c4;
       --success: #3ba55d;
-      --danger: #ed4245;
-      --warning: #faa81a;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -37,7 +35,6 @@
     a { color: var(--accent); text-decoration: none; }
     a:hover { color: var(--accent-hover); text-decoration: underline; }
 
-    /* ===== Header ===== */
     header {
       background: rgba(15, 17, 21, 0.8);
       backdrop-filter: blur(12px);
@@ -91,7 +88,6 @@
     }
     .btn-install:hover { background: var(--accent-hover); text-decoration: none; box-shadow: 0 6px 16px rgba(88, 101, 242, 0.45); }
 
-    /* ===== Hero ===== */
     .hero {
       padding: 5rem 1.5rem 4rem;
       text-align: center;
@@ -156,7 +152,6 @@
     }
     .btn-secondary:hover { border-color: var(--text-muted); text-decoration: none; }
 
-    /* ===== Sections ===== */
     section {
       max-width: 1100px;
       margin: 0 auto;
@@ -175,7 +170,6 @@
     .section-head h2 span { color: var(--accent); }
     .section-head p { color: var(--text-muted); font-size: 1.1rem; }
 
-    /* ===== Preview Card ===== */
     .preview-wrap {
       display: flex;
       justify-content: center;
@@ -241,7 +235,6 @@
       font-family: "JetBrains Mono", monospace;
     }
 
-    /* ===== Steps ===== */
     .steps {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -272,7 +265,6 @@
     .step h3 { font-size: 1.15rem; margin-bottom: 0.5rem; color: var(--text); }
     .step p { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 1rem; }
 
-    /* ===== Code Blocks ===== */
     .code-wrap {
       position: relative;
       margin-bottom: 1.5rem;
@@ -308,14 +300,9 @@
     }
     .copy-btn:hover { border-color: var(--text-muted); color: var(--text); }
     .copy-btn.copied { color: var(--success); border-color: var(--success); }
-    .cmd-line {
-      color: #a6e3a4;
-    }
-    .cmd-arg {
-      color: #fab387;
-    }
+    .cmd-line { color: #a6e3a4; }
+    .cmd-arg { color: #fab387; }
 
-    /* ===== Commands Table ===== */
     table {
       width: 100%;
       border-collapse: collapse;
@@ -336,7 +323,6 @@
       border: 1px solid var(--border);
     }
 
-    /* ===== Callout ===== */
     .callout {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -347,9 +333,7 @@
     }
     .callout h4 { margin-bottom: 0.75rem; color: var(--text); font-size: 1.1rem; }
     .callout p { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 0.75rem; }
-    .callout a { color: var(--accent); font-weight: 600; }
 
-    /* ===== States Grid ===== */
     .states-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -383,7 +367,6 @@
     }
     .state-card p { color: var(--text-muted); font-size: 0.9rem; }
 
-    /* ===== FAQ ===== */
     .faq-item {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -412,7 +395,6 @@
     .faq-item.open .faq-a { display: block; }
     .faq-item.open .faq-q { border-bottom: 1px solid var(--border); }
 
-    /* ===== Footer ===== */
     footer {
       border-top: 1px solid var(--border);
       padding: 3rem 1.5rem;
@@ -422,7 +404,6 @@
     }
     footer a { color: var(--accent); }
 
-    /* ===== Responsive ===== */
     @media (max-width: 640px) {
       nav { display: none; }
       .header-inner { padding: 0.75rem 1rem; }
@@ -432,7 +413,6 @@
       .steps { grid-template-columns: 1fr; }
     }
 
-    /* ===== Animated gradient text ===== */
     .gradient-text {
       background: linear-gradient(135deg, #fff 0%, var(--accent) 100%);
       -webkit-background-clip: text;
@@ -447,7 +427,7 @@
   <div class="header-inner">
     <div class="logo">
       <div class="mark">OC</div>
-      <div>opencode<span style="color:var(--accent)">-discord-rpc</span></div>
+      <div>opencord</div>
     </div>
     <nav>
       <a href="#setup">Setup</a>
@@ -460,12 +440,12 @@
 </header>
 
 <div class="hero">
-  <div class="badge">OpenCode V2 Plugin • Discord Rich Presence • MIT</div>
+  <div class="badge">OpenCode Plugin • Discord Rich Presence • MIT</div>
   <h1>Discord Rich Presence for <span>OpenCode</span></h1>
-  <p>Show what you're working on in OpenCode directly in your Discord profile — like VS Code Discord RPC (vscord), but for OpenCode.</p>
+  <p>Show what you're working on in OpenCode directly in your Discord profile.</p>
   <div class="hero-actions">
     <button class="btn-primary" onclick="location.href='#setup'">Get Started</button>
-    <button class="btn-secondary" onclick="location.href='https://github.com/saivarshithm/opencode-discord-rpc'">View on GitHub</button>
+    <button class="btn-secondary" onclick="location.href='https://github.com/saivarshithm/opencord'">View on GitHub</button>
   </div>
 </div>
 
@@ -508,10 +488,10 @@
       <h3>Install the Plugin</h3>
       <p>Copy the single-file plugin into your OpenCode plugins folder.</p>
       <div class="code-wrap">
-        <pre><code class="cmd-line">Copy-Item discord-rpc.js "$HOME\.config\opencode\plugins\discord-rpc.js"</code></pre>
-        <button class="copy-btn" onclick="copyText(this, 'Copy-Item discord-rpc.js "$HOME\\.config\\opencode\\plugins\\discord-rpc.js"')">Copy</button>
+        <pre><code class="cmd-line">Copy-Item opencord.js "$HOME\.config\opencode\plugins\opencord.js"</code></pre>
+        <button class="copy-btn" onclick="copyText(this, 'Copy-Item opencord.js "$HOME\\.config\\opencode\\plugins\\opencord.js"')">Copy</button>
       </div>
-      <p style="font-size:0.85rem; margin-top:0.75rem;">On macOS/Linux: <code class="cmd-arg">cp discord-rpc.js ~/.config/opencode/plugins/discord-rpc.js</code></p>
+      <p style="font-size:0.85rem; margin-top:0.75rem;">On macOS/Linux: <code class="cmd-arg">cp opencord.js ~/.config/opencode/plugins/opencord.js</code></p>
     </div>
     <div class="step">
       <div class="step-number">3</div>
@@ -527,8 +507,8 @@
       <h3>Set Your Client ID</h3>
       <p>Run the setup command inside OpenCode — no env vars, no config editing.</p>
       <div class="code-wrap">
-        <pre><code class="cmd-line">/discord-rpc setup 123456789012345678</code></pre>
-        <button class="copy-btn" onclick="copyText(this, '/discord-rpc setup ')">Copy</button>
+        <pre><code class="cmd-line">/opencord setup 123456789012345678</code></pre>
+        <button class="copy-btn" onclick="copyText(this, '/opencord setup ')">Copy</button>
       </div>
       <p style="font-size:0.85rem; margin-top:0.75rem;">Replace <code class="cmd-arg">123456789012345678</code> with your actual Client ID.</p>
     </div>
@@ -536,7 +516,7 @@
 
   <div class="callout">
     <h4>💡 Why a Client ID?</h4>
-    <p>Discord requires every Rich Presence integration to identify with a registered application's Client ID. This is the same setup <strong>vscord</strong> uses for VS Code — you create your own free Discord app once, then paste the ID. It takes 2 minutes and never needs to be repeated.</p>
+    <p>Discord requires every Rich Presence integration to identify with a registered application's Client ID. You create your own free Discord app once, then paste the ID. It takes 2 minutes and never needs to be repeated.</p>
   </div>
 </section>
 
@@ -551,24 +531,29 @@
     </thead>
     <tbody>
       <tr>
-        <td><code class="cmd-col">/discord-rpc setup &lt;ClientID&gt;</code></td>
+        <td><code class="cmd-col">/opencord setup &lt;ClientID&gt;</code></td>
         <td>Store your Discord Client ID and connect to Rich Presence.</td>
-        <td><code class="cmd-col">/discord-rpc setup 123456789012345678</code></td>
+        <td><code class="cmd-col">/opencord setup 123456789012345678</code></td>
       </tr>
       <tr>
-        <td><code class="cmd-col">/discord-rpc status</code></td>
+        <td><code class="cmd-col">/opencord status</code></td>
         <td>Check if Rich Presence is configured and connected to Discord.</td>
-        <td><code class="cmd-col">/discord-rpc status</code></td>
+        <td><code class="cmd-col">/opencord status</code></td>
       </tr>
       <tr>
-        <td><code class="cmd-col">/discord-rpc enable</code></td>
+        <td><code class="cmd-col">/opencord enable</code></td>
         <td>Connect to Discord if already configured.</td>
-        <td><code class="cmd-col">/discord-rpc enable</code></td>
+        <td><code class="cmd-col">/opencord enable</code></td>
       </tr>
       <tr>
-        <td><code class="cmd-col">/discord-rpc disable</code></td>
+        <td><code class="cmd-col">/opencord disable</code></td>
         <td>Disconnect from Discord and clear your activity.</td>
-        <td><code class="cmd-col">/discord-rpc disable</code></td>
+        <td><code class="cmd-col">/opencord disable</code></td>
+      </tr>
+      <tr>
+        <td><code class="cmd-col">/opencord test</code></td>
+        <td>Send a test activity to verify Discord connection.</td>
+        <td><code class="cmd-col">/opencord test</code></td>
       </tr>
     </tbody>
   </table>
@@ -616,7 +601,7 @@
 <section id="faq">
   <div class="section-head">
     <h2>FAQ <span>Questions</span></h2>
-    <p>Common questions about the plugin.</p>
+    <p>Common questions about opencord.</p>
   </div>
   <div class="faq-item">
     <div class="faq-q">Do I need Discord running? <span class="toggle">▾</span></div>
@@ -632,7 +617,7 @@
   </div>
   <div class="faq-item">
     <div class="faq-q">Can I bundle one Client ID for everyone? <span class="toggle">▾</span></div>
-    <div class="faq-a">No. Discord's Terms of Service prohibits shared Client IDs — they get revoked. Every user creates their own free Discord application and runs <code>/discord-rpc setup &lt;ID&gt;</code> once.</div>
+    <div class="faq-a">No. Discord's Terms of Service prohibits shared Client IDs — they get revoked. Every user creates their own free Discord application and runs <code>/opencord setup &lt;ID&gt;</code> once.</div>
   </div>
   <div class="faq-item">
     <div class="faq-q">Is any data sent to a server? <span class="toggle">▾</span></div>
@@ -641,7 +626,7 @@
 </section>
 
 <footer>
-  opencode-discord-rpc • MIT License • <a href="https://github.com/saivarshithm/opencode-discord-rpc" target="_blank" rel="noopener">GitHub</a> • Made for OpenCode V2
+  opencord • MIT License • <a href="https://github.com/saivarshithm/opencord" target="_blank" rel="noopener">GitHub</a> • Made for OpenCode
 </footer>
 
 <script>
@@ -657,7 +642,6 @@
     });
   }
 
-  // FAQ toggle
   document.querySelectorAll('.faq-q').forEach(function (q) {
     q.addEventListener('click', function () {
       var item = q.parentElement;

@@ -1,11 +1,11 @@
 {
-  "name": "opencode-discord-rpc",
+  "name": "opencord",
   "version": "1.0.0",
   "description": "Discord Rich Presence for OpenCode — show your current session in your Discord profile.",
   "type": "commonjs",
-  "main": "discord-rpc.js",
+  "main": "opencord.js",
   "files": [
-    "discord-rpc.js",
+    "opencord.js",
     "README.md",
     "LICENSE",
     "VERSION"
@@ -14,7 +14,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --check discord-rpc.js"
+    "test": "node --check opencord.js"
   },
   "keywords": [
     "opencode",
@@ -28,6 +28,6 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/saivarshithm/opencode-discord-rpc"
+    "url": "https://github.com/saivarshithm/opencord"
   }
 }

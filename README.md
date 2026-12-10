@@ -1,10 +1,10 @@
-# opencode-discord-rpc
+# opencord
 
-Discord Rich Presence for [OpenCode](https://opencode.ai/) — show your current session in your Discord profile.
+Discord Rich Presence for OpenCode — show your current session in your Discord profile.
 
-Single-file CommonJS plugin (like [GSD](https://github.com/saivarshithm/gsd)). No `npm install` needed — just drop `discord-rpc.js` into your OpenCode plugins folder.
+Single-file CommonJS plugin. No `npm install` needed — just drop `opencord.js` into your OpenCode plugins folder.
 
-## Install (30 seconds)
+## Install
 
 ### 1. Get a Discord Client ID (one-time)
 
@@ -16,16 +16,16 @@ Discord requires every Rich Presence integration to register a free application:
 
 ### 2. Install the plugin
 
-Copy `discord-rpc.js` to your OpenCode plugins folder:
+Copy `opencord.js` to your OpenCode plugins folder:
 
 ```powershell
 # Windows
-Copy-Item discord-rpc.js "$HOME\.config\opencode\plugins\discord-rpc.js"
+Copy-Item opencord.js "$HOME\.config\opencode\plugins\opencord.js"
 ```
 
 ```bash
 # macOS / Linux
-cp discord-rpc.js ~/.config/opencode/plugins/discord-rpc.js
+cp opencord.js ~/.config/opencode/plugins/opencord.js
 ```
 
 ### 3. Reload OpenCode
@@ -37,13 +37,13 @@ Run `/reload` in OpenCode.
 Run inside OpenCode:
 
 ```
-/discord-rpc setup <YourClientID>
+/opencord setup <YourClientID>
 ```
 
 Example:
 
 ```
-/discord-rpc setup 123456789012345678
+/opencord setup 123456789012345678
 ```
 
 Your Client ID is stored in OpenCode's durable storage — set once, works forever. No `setx`, no `export`, no config editing needed.
@@ -52,10 +52,11 @@ Your Client ID is stored in OpenCode's durable storage — set once, works forev
 
 | Command | Description |
 |---|---|
-| `/discord-rpc setup <ClientID>` | Configure your Discord Client ID and connect |
-| `/discord-rpc status` | Check if Rich Presence is configured and connected |
-| `/discord-rpc enable` | Connect to Discord |
-| `/discord-rpc disable` | Disconnect from Discord |
+| `/opencord setup <ClientID>` | Configure your Discord Client ID and connect |
+| `/opencord status` | Check if Rich Presence is configured and connected |
+| `/opencord enable` | Connect to Discord |
+| `/opencord disable` | Disconnect from Discord |
+| `/opencord test` | Send a test activity to Discord |
 
 ## Presence states
 
@@ -69,7 +70,7 @@ Your Client ID is stored in OpenCode's durable storage — set once, works forev
 
 ## Uninstall
 
-Remove `discord-rpc.js` from `~/.config/opencode/plugins/` and run `/reload`.
+Remove `opencord.js` from `~/.config/opencode/plugins/` and run `/reload`.
 
 ## How it works
 
@@ -77,4 +78,4 @@ Connects to Discord's local IPC pipe and sends Rich Presence updates based on Op
 
 ## License
 
-[MIT](LICENSE)
+MIT
