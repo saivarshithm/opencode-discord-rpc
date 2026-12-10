@@ -11,6 +11,12 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
       - name: Skip if version bump commit
         id: skip
         run: |
@@ -20,13 +26,6 @@ jobs:
           else
             echo "skip=false" >> $GITHUB_OUTPUT
           fi
-
-      - name: Checkout
-        if: steps.skip.outputs.skip == 'false'
-        uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          fetch-depth: 0
 
       - name: Read current version
         if: steps.skip.outputs.skip == 'false'
