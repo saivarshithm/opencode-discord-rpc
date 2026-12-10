@@ -356,7 +356,7 @@
         "  1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
         "  2. Copy the Client ID from General Information\n" +
         "  3. Run in OpenCode: /opencord setup <YourClientID>\n" +
-        "  4. Stored automatically — no env vars needed.\n"
+        "  4. Done — works automatically, no logo upload needed.\n"
       );
     }
 
@@ -406,7 +406,6 @@
           state: null,
           details: null,
           timestamps: { start: activityStartTime },
-          assets: { large_image: "opencode", large_text: "OpenCode" },
         };
       }
       var now = Date.now();
@@ -417,7 +416,6 @@
           state: activeSessionTitle,
           details: null,
           timestamps: { start: activityStartTime },
-          assets: { large_image: "opencode", large_text: "OpenCode — Waiting for input" },
         };
       }
       if (currentTool) {
@@ -426,7 +424,6 @@
           state: activeSessionTitle,
           details: activeFile || null,
           timestamps: { start: activityStartTime },
-          assets: { large_image: "opencode", large_text: "OpenCode — " + toolLabel(currentTool) },
         };
       }
       if (isWorking) {
@@ -435,7 +432,6 @@
           state: activeSessionTitle,
           details: activeFile || null,
           timestamps: { start: activityStartTime },
-          assets: { large_image: "opencode", large_text: "OpenCode — Working on " + activeSessionTitle },
         };
       }
       return {
@@ -443,7 +439,6 @@
         state: activeSessionTitle,
         details: activeFile || null,
         timestamps: { start: activityStartTime },
-        assets: { large_image: "opencode", large_text: "OpenCode — " + activeSessionTitle },
       };
     }
 
