@@ -1,0 +1,33 @@
+{
+  "name": "opencode-discord-rpc",
+  "version": "1.0.0",
+  "description": "Discord Rich Presence for OpenCode — show your current session in your Discord profile.",
+  "type": "commonjs",
+  "main": "discord-rpc.js",
+  "files": [
+    "discord-rpc.js",
+    "README.md",
+    "LICENSE",
+    "VERSION"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --check discord-rpc.js"
+  },
+  "keywords": [
+    "opencode",
+    "discord",
+    "rich-presence",
+    "rpc",
+    "opencode-plugin",
+    "discord-rpc"
+  ],
+  "author": "saivarshithm",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saivarshithm/opencode-discord-rpc"
+  }
+}

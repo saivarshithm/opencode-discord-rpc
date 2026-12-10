@@ -13,6 +13,14 @@
 (function () {
   "use strict";
 
+  const fs = require("fs");
+  const path = require("path");
+
+  var PLUGIN_VERSION = "1.0.0";
+  try {
+    PLUGIN_VERSION = fs.readFileSync(path.join(__dirname, "VERSION"), "utf8").trim();
+  } catch {}
+
   // ┌─────────────────────────────────────────────────────────────────────┐
   // │ Discord IPC client                                                  │
   // └─────────────────────────────────────────────────────────────────────┘
@@ -324,16 +332,16 @@
 
     function showSetupNotice() {
       console.warn(
-        "\n[opencode-discord-rpc] Discord Rich Presence — not configured yet.\n" +
+        "\n[opencode-discord-rpc v" + PLUGIN_VERSION + "] Discord Rich Presence — not configured yet.\n" +
         "  1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
         "  2. Copy the Client ID from General Information\n" +
-        "  3. Run in OpenCode: /discord-rpc setup\n" +
-        "  4. Paste your Client ID when prompted — stored automatically.\n"
+        "  3. Run in OpenCode: /discord-rpc setup <YourClientID>\n" +
+        "  4. Stored automatically — no env vars needed.\n"
       );
     }
 
     function notify(message) {
-      console.log("[opencode-discord-rpc] " + message);
+      console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] " + message);
     }
 
     // State tracking.
