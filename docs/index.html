@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>opencode-discord-rpc • Discord Rich Presence for OpenCode</title>
+  <meta name="description" content="Show your OpenCode session in your Discord profile with Discord Rich Presence. Single-file plugin, no npm install required." />
+  <meta name="theme-color" content="#2f3136" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181a1f;
+      --surface-hover: #23252a;
+      --border: #2d2f36;
+      --text: #e9eaed;
+      --text-muted: #8e9297;
+      --accent: #5865f2;
+      --accent-hover: #4752c4;
+      --success: #3ba55d;
+      --danger: #ed4245;
+      --warning: #faa81a;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { color: var(--accent-hover); text-decoration: underline; }
+
+    /* ===== Header ===== */
+    header {
+      background: rgba(15, 17, 21, 0.8);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-inner {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-weight: 800;
+      font-size: 1.3rem;
+      letter-spacing: -0.5px;
+      color: var(--text);
+    }
+    .logo .mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), #4752c4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 1.1rem;
+    }
+    nav { margin-left: auto; display: flex; gap: 1.75rem; font-size: 0.95rem; font-weight: 500; }
+    nav a { color: var(--text-muted); }
+    nav a:hover { color: var(--text); }
+    .btn-install {
+      background: var(--accent);
+      color: #fff;
+      padding: 0.6rem 1.25rem;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      box-shadow: 0 4px 12px rgba(88, 101, 242, 0.35);
+      border: none;
+      cursor: pointer;
+    }
+    .btn-install:hover { background: var(--accent-hover); text-decoration: none; box-shadow: 0 6px 16px rgba(88, 101, 242, 0.45); }
+
+    /* ===== Hero ===== */
+    .hero {
+      padding: 5rem 1.5rem 4rem;
+      text-align: center;
+      background: linear-gradient(180deg, #16181e 0%, #0f1115 100%);
+      border-bottom: 1px solid var(--border);
+    }
+    .hero .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--accent);
+      border: 1px solid rgba(88, 101, 242, 0.2);
+      padding: 0.45rem 1rem;
+      border-radius: 999px;
+      margin-bottom: 1.5rem;
+      background: rgba(88, 101, 242, 0.05);
+    }
+    .hero h1 {
+      font-size: clamp(2.25rem, 5vw, 3.5rem);
+      font-weight: 800;
+      letter-spacing: -1.5px;
+      margin-bottom: 1rem;
+      line-height: 1.1;
+    }
+    .hero h1 span { color: var(--accent); }
+    .hero p {
+      font-size: clamp(1.1rem, 2vw, 1.4rem);
+      color: var(--text-muted);
+      max-width: 640px;
+      margin: 0 auto 2.5rem;
+      line-height: 1.7;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 1rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      padding: 1rem 2rem;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 1rem;
+      box-shadow: 0 6px 16px rgba(88, 101, 242, 0.4);
+      border: none;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--accent-hover); text-decoration: none; transform: translateY(-1px); box-shadow: 0 8px 20px rgba(88, 101, 242, 0.5); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      padding: 1rem 2rem;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .btn-secondary:hover { border-color: var(--text-muted); text-decoration: none; }
+
+    /* ===== Sections ===== */
+    section {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 4rem 1.5rem;
+    }
+    .section-head {
+      text-align: center;
+      margin-bottom: 3rem;
+    }
+    .section-head h2 {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: -1px;
+      margin-bottom: 0.75rem;
+    }
+    .section-head h2 span { color: var(--accent); }
+    .section-head p { color: var(--text-muted); font-size: 1.1rem; }
+
+    /* ===== Preview Card ===== */
+    .preview-wrap {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 3rem;
+    }
+    .preview-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+      width: 100%;
+      max-width: 520px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+    }
+    .preview-card .discord-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .preview-card .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #4f545c, #40444b);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: #fff;
+      font-size: 1.1rem;
+    }
+    .preview-card .user-info .name {
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--text);
+    }
+    .preview-card .user-info .status {
+      font-size: 0.85rem;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .preview-card .activity {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      margin-top: 1rem;
+    }
+    .preview-card .activity .act-name {
+      font-weight: 800;
+      font-size: 1.1rem;
+      margin-bottom: 0.25rem;
+    }
+    .preview-card .activity .act-state {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+    .preview-card .activity .act-assets {
+      margin-top: 0.75rem;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-family: "JetBrains Mono", monospace;
+    }
+
+    /* ===== Steps ===== */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 3rem;
+    }
+    .step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.75rem;
+      position: relative;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .step:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .step-number {
+      width: 2.25rem;
+      height: 2.25rem;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      font-size: 1.1rem;
+      display: grid;
+      place-items: center;
+      margin-bottom: 1rem;
+    }
+    .step h3 { font-size: 1.15rem; margin-bottom: 0.5rem; color: var(--text); }
+    .step p { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 1rem; }
+
+    /* ===== Code Blocks ===== */
+    .code-wrap {
+      position: relative;
+      margin-bottom: 1.5rem;
+    }
+    pre {
+      background: #0d0d0d;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+    code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.9em;
+      color: var(--text);
+    }
+    .copy-btn {
+      position: absolute;
+      top: 0.6rem;
+      right: 0.6rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .copy-btn:hover { border-color: var(--text-muted); color: var(--text); }
+    .copy-btn.copied { color: var(--success); border-color: var(--success); }
+    .cmd-line {
+      color: #a6e3a4;
+    }
+    .cmd-arg {
+      color: #fab387;
+    }
+
+    /* ===== Commands Table ===== */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 3rem;
+      font-size: 0.95rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--text-muted); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    tr:hover { background: var(--surface-hover); }
+    .cmd-col code {
+      background: var(--bg);
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    /* ===== Callout ===== */
+    .callout {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 1.5rem;
+      margin-bottom: 3rem;
+    }
+    .callout h4 { margin-bottom: 0.75rem; color: var(--text); font-size: 1.1rem; }
+    .callout p { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 0.75rem; }
+    .callout a { color: var(--accent); font-weight: 600; }
+
+    /* ===== States Grid ===== */
+    .states-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1rem;
+      margin-bottom: 3rem;
+    }
+    .state-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      text-align: center;
+    }
+    .state-card .name {
+      font-weight: 800;
+      font-size: 1rem;
+      margin-bottom: 0.25rem;
+      color: var(--text);
+    }
+    .state-card .discord-shows {
+      font-family: "JetBrains Mono", monospace;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.4rem 0.7rem;
+      font-size: 0.85rem;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+      display: inline-block;
+    }
+    .state-card p { color: var(--text-muted); font-size: 0.9rem; }
+
+    /* ===== FAQ ===== */
+    .faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 0.75rem;
+      overflow: hidden;
+    }
+    .faq-q {
+      background: var(--surface-hover);
+      padding: 1.25rem 1.5rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      transition: background 0.2s;
+    }
+    .faq-q:hover { background: rgba(255,255,255,0.03); }
+    .faq-q .toggle { color: var(--text-muted); font-size: 1.2rem; }
+    .faq-a {
+      padding: 0 1.5rem 1.25rem;
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      display: none;
+    }
+    .faq-item.open .faq-a { display: block; }
+    .faq-item.open .faq-q { border-bottom: 1px solid var(--border); }
+
+    /* ===== Footer ===== */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 3rem 1.5rem;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+    footer a { color: var(--accent); }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 640px) {
+      nav { display: none; }
+      .header-inner { padding: 0.75rem 1rem; }
+      section { padding: 3rem 1rem; }
+      .hero-actions { flex-direction: column; align-items: center; }
+      .btn-primary, .btn-secondary { width: 100%; max-width: 300px; }
+      .steps { grid-template-columns: 1fr; }
+    }
+
+    /* ===== Animated gradient text ===== */
+    .gradient-text {
+      background: linear-gradient(135deg, #fff 0%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="logo">
+      <div class="mark">OC</div>
+      <div>opencode<span style="color:var(--accent)">-discord-rpc</span></div>
+    </div>
+    <nav>
+      <a href="#setup">Setup</a>
+      <a href="#commands">Commands</a>
+      <a href="#states">States</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <button class="btn-install" onclick="location.href='#setup'">Install Plugin</button>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="badge">OpenCode V2 Plugin • Discord Rich Presence • MIT</div>
+  <h1>Discord Rich Presence for <span>OpenCode</span></h1>
+  <p>Show what you're working on in OpenCode directly in your Discord profile — like VS Code Discord RPC (vscord), but for OpenCode.</p>
+  <div class="hero-actions">
+    <button class="btn-primary" onclick="location.href='#setup'">Get Started</button>
+    <button class="btn-secondary" onclick="location.href='https://github.com/saivarshithm/opencode-discord-rpc'">View on GitHub</button>
+  </div>
+</div>
+
+<div class="preview-wrap">
+  <div class="preview-card">
+    <div class="discord-header">
+      <div class="avatar">OC</div>
+      <div class="user-info">
+        <div class="name">saivarshithm</div>
+        <div class="status">● Working in OpenCode</div>
+      </div>
+    </div>
+    <div class="activity">
+      <div class="act-name">Working in OpenCode</div>
+      <div class="act-state">My Project · OpenCode</div>
+      <div class="act-assets">large_image: opencode • large_text: OpenCode — Working on My Project</div>
+    </div>
+  </div>
+</div>
+
+<section id="setup">
+  <div class="section-head">
+    <h2>Setup <span>Guide</span></h2>
+    <p>Get Discord Rich Presence running in OpenCode in under a minute.</p>
+  </div>
+
+  <div class="steps">
+    <div class="step">
+      <div class="step-number">1</div>
+      <h3>Create a Discord App</h3>
+      <p>Discord requires every Rich Presence integration to be registered as a free application.</p>
+      <div class="code-wrap">
+        <pre><code>https://discord.com/developers/applications</code></pre>
+        <button class="copy-btn" onclick="copyText(this, 'https://discord.com/developers/applications')">Copy</button>
+      </div>
+      <p style="font-size:0.85rem; margin-top:0.75rem;">Click <strong>New Application</strong>, give it a name (e.g. "OpenCode RPC"), then go to <strong>General Information</strong> and copy the <strong>Client ID</strong>.</p>
+    </div>
+    <div class="step">
+      <div class="step-number">2</div>
+      <h3>Install the Plugin</h3>
+      <p>Copy the single-file plugin into your OpenCode plugins folder.</p>
+      <div class="code-wrap">
+        <pre><code class="cmd-line">Copy-Item discord-rpc.js "$HOME\.config\opencode\plugins\discord-rpc.js"</code></pre>
+        <button class="copy-btn" onclick="copyText(this, 'Copy-Item discord-rpc.js "$HOME\\.config\\opencode\\plugins\\discord-rpc.js"')">Copy</button>
+      </div>
+      <p style="font-size:0.85rem; margin-top:0.75rem;">On macOS/Linux: <code class="cmd-arg">cp discord-rpc.js ~/.config/opencode/plugins/discord-rpc.js</code></p>
+    </div>
+    <div class="step">
+      <div class="step-number">3</div>
+      <h3>Reload OpenCode</h3>
+      <p>Tell OpenCode to load the new plugin.</p>
+      <div class="code-wrap">
+        <pre><code class="cmd-line">/reload</code></pre>
+        <button class="copy-btn" onclick="copyText(this, '/reload')">Copy</button>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-number">4</div>
+      <h3>Set Your Client ID</h3>
+      <p>Run the setup command inside OpenCode — no env vars, no config editing.</p>
+      <div class="code-wrap">
+        <pre><code class="cmd-line">/discord-rpc setup 123456789012345678</code></pre>
+        <button class="copy-btn" onclick="copyText(this, '/discord-rpc setup ')">Copy</button>
+      </div>
+      <p style="font-size:0.85rem; margin-top:0.75rem;">Replace <code class="cmd-arg">123456789012345678</code> with your actual Client ID.</p>
+    </div>
+  </div>
+
+  <div class="callout">
+    <h4>💡 Why a Client ID?</h4>
+    <p>Discord requires every Rich Presence integration to identify with a registered application's Client ID. This is the same setup <strong>vscord</strong> uses for VS Code — you create your own free Discord app once, then paste the ID. It takes 2 minutes and never needs to be repeated.</p>
+  </div>
+</section>
+
+<section id="commands">
+  <div class="section-head">
+    <h2>Commands <span>Reference</span></h2>
+    <p>All commands run inside OpenCode after installation.</p>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Command</th><th>What it does</th><th>Example</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code class="cmd-col">/discord-rpc setup &lt;ClientID&gt;</code></td>
+        <td>Store your Discord Client ID and connect to Rich Presence.</td>
+        <td><code class="cmd-col">/discord-rpc setup 123456789012345678</code></td>
+      </tr>
+      <tr>
+        <td><code class="cmd-col">/discord-rpc status</code></td>
+        <td>Check if Rich Presence is configured and connected to Discord.</td>
+        <td><code class="cmd-col">/discord-rpc status</code></td>
+      </tr>
+      <tr>
+        <td><code class="cmd-col">/discord-rpc enable</code></td>
+        <td>Connect to Discord if already configured.</td>
+        <td><code class="cmd-col">/discord-rpc enable</code></td>
+      </tr>
+      <tr>
+        <td><code class="cmd-col">/discord-rpc disable</code></td>
+        <td>Disconnect from Discord and clear your activity.</td>
+        <td><code class="cmd-col">/discord-rpc disable</code></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="states">
+  <div class="section-head">
+    <h2>Presence <span>States</span></h2>
+    <p>What your friends see on your Discord profile.</p>
+  </div>
+  <div class="states-grid">
+    <div class="state-card">
+      <div class="name">No Session</div>
+      <div class="discord-shows">OpenCode</div>
+      <p>You're on the OpenCode home screen.</p>
+    </div>
+    <div class="state-card">
+      <div class="name">Idling</div>
+      <div class="discord-shows">Idling in OpenCode</div>
+      <p>Session open, nothing running.</p>
+    </div>
+    <div class="state-card">
+      <div class="name">Working</div>
+      <div class="discord-shows">Working in OpenCode</div>
+      <p>A task or command is executing.</p>
+    </div>
+    <div class="state-card">
+      <div class="name">Using a Tool</div>
+      <div class="discord-shows">Using bash</div>
+      <p>A tool call is in progress (read, write, edit, grep…).</p>
+    </div>
+    <div class="state-card">
+      <div class="name">Waiting for Input</div>
+      <div class="discord-shows">Waiting for input</div>
+      <p>OpenCode is asking for permission or a form answer.</p>
+    </div>
+    <div class="state-card">
+      <div class="name">Session Title</div>
+      <div class="discord-shows">My Project · OpenCode</div>
+      <p>Your session title shows as the activity state.</p>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="section-head">
+    <h2>FAQ <span>Questions</span></h2>
+    <p>Common questions about the plugin.</p>
+  </div>
+  <div class="faq-item">
+    <div class="faq-q">Do I need Discord running? <span class="toggle">▾</span></div>
+    <div class="faq-a">Yes. The plugin connects to Discord's local IPC pipe. If Discord isn't running, it silently retries in the background until Discord starts.</div>
+  </div>
+  <div class="faq-item">
+    <div class="faq-q">Does this work on Windows, macOS, and Linux? <span class="toggle">▾</span></div>
+    <div class="faq-a">Yes. It connects to Discord's IPC pipe on Windows (<code>\\.\pipe\discord-ipc-0</code>), macOS (<code>~/Library/Application Support/discord/discord-ipc-0</code>), and Linux (<code>$XDG_RUNTIME_DIR/discord-ipc-0</code>).</div>
+  </div>
+  <div class="faq-item">
+    <div class="faq-q">Do I need to reinstall when OpenCode updates? <span class="toggle">▾</span></div>
+    <div class="faq-a">No. OpenCode watches the plugins folder and reloads the plugin automatically. Your Client ID is stored in OpenCode's durable storage, so it survives reloads.</div>
+  </div>
+  <div class="faq-item">
+    <div class="faq-q">Can I bundle one Client ID for everyone? <span class="toggle">▾</span></div>
+    <div class="faq-a">No. Discord's Terms of Service prohibits shared Client IDs — they get revoked. Every user creates their own free Discord application and runs <code>/discord-rpc setup &lt;ID&gt;</code> once.</div>
+  </div>
+  <div class="faq-item">
+    <div class="faq-q">Is any data sent to a server? <span class="toggle">▾</span></div>
+    <div class="faq-a">No. Activity is sent only to your local Discord client via IPC. Nothing leaves your machine.</div>
+  </div>
+</section>
+
+<footer>
+  opencode-discord-rpc • MIT License • <a href="https://github.com/saivarshithm/opencode-discord-rpc" target="_blank" rel="noopener">GitHub</a> • Made for OpenCode V2
+</footer>
+
+<script>
+  function copyText(btn, text) {
+    navigator.clipboard.writeText(text).then(function () {
+      var original = btn.textContent;
+      btn.textContent = "Copied!";
+      btn.classList.add("copied");
+      setTimeout(function () {
+        btn.textContent = original;
+        btn.classList.remove("copied");
+      }, 1500);
+    });
+  }
+
+  // FAQ toggle
+  document.querySelectorAll('.faq-q').forEach(function (q) {
+    q.addEventListener('click', function () {
+      var item = q.parentElement;
+      item.classList.toggle('open');
+    });
+  });
+</script>
+
+</body>
+</html>
