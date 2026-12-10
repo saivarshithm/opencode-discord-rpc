@@ -1,11 +1,10 @@
-// opencode-discord-rpc — Discord Rich Presence for OpenCode
-// Single-file CommonJS plugin (no npm install required). Drop into
-// ~/.config/opencode/plugins/discord-rpc.js and it just works.
+// opencord — Discord Rich Presence for OpenCode
+// Single-file CommonJS plugin. Drop into ~/.config/opencode/plugins/opencord.js and it just works.
 //
-// Setup flow (like vscord for VS Code):
-//   1. Install: copy discord-rpc.js to ~/.config/opencode/plugins/
+// Setup flow:
+//   1. Install: copy opencord.js to ~/.config/opencode/plugins/
 //   2. Run /reload in OpenCode
-//   3. Run /discord-rpc setup <YourClientID>
+//   3. Run /opencord setup <YourClientID>
 //   4. Client ID is stored in OpenCode's durable storage — set once, works forever
 //
 // Get a free Client ID at https://discord.com/developers/applications → New Application
@@ -17,14 +16,14 @@
   const path = require("path");
   const net = require("net");
 
-  var PLUGIN_VERSION = "1.0.0";
+  var PLUGIN_VERSION = "1.1.0";
   try {
     PLUGIN_VERSION = fs.readFileSync(path.join(__dirname, "VERSION"), "utf8").trim();
   } catch {}
 
-  var PLUGIN_ID = "opencode-discord-rpc";
+  var PLUGIN_ID = "opencord";
   var DISCORD_PORTAL_URL = "https://discord.com/developers/applications";
-  var STORAGE_KEY = "discordClientId";
+  var STORAGE_KEY = "opencordClientId";
 
   // ┌─────────────────────────────────────────────────────────────────────┐
   // │ Discord IPC client                                                  │
@@ -67,7 +66,7 @@
     return pipes;
   }
 
-  function DiscordRPC(clientId) {
+  function OpencordRPC(clientId) {
     this.clientId = clientId;
     this.socket = null;
     this.connected = false;
@@ -82,15 +81,15 @@
     this.onConnect = null;
   }
 
-  DiscordRPC.prototype.connect = function () {
+  OpencordRPC.prototype.connect = function () {
     var self = this;
     if (this.destroyed || this.connecting || this.connected) return;
     this.connecting = true;
-    console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Connecting to Discord IPC...");
+    console.log("[opencord v" + PLUGIN_VERSION + "] Connecting to Discord IPC...");
     this.attemptNextPipe(0);
   };
 
-  DiscordRPC.prototype.attemptNextPipe = function (index) {
+  OpencordRPC.prototype.attemptNextPipe = function (index) {
     var self = this;
     if (this.destroyed || this.connected) {
       this.connecting = false;
@@ -99,7 +98,7 @@
     var pipes = candidatePipes();
     if (index >= pipes.length) {
       this.connecting = false;
-      console.warn("[opencode-discord-rpc v" + PLUGIN_VERSION + "] No Discord IPC pipes found. Is Discord running?");
+      console.warn("[opencord v" + PLUGIN_VERSION + "] No Discord IPC pipes found. Is Discord running?");
       this.scheduleReconnect();
       return;
     }
@@ -110,7 +109,7 @@
     function onConnect() {
       if (resolved) return;
       resolved = true;
-      console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Connected to Discord IPC pipe: " + pipes[index]);
+      console.log("[opencord v" + PLUGIN_VERSION + "] Connected to Discord IPC pipe: " + pipes[index]);
       self.attachSocket(socket);
     }
     function onError() {
@@ -132,7 +131,7 @@
     socket.once("timeout", onTimeout);
   };
 
-  DiscordRPC.prototype.attachSocket = function (socket) {
+  OpencordRPC.prototype.attachSocket = function (socket) {
     var self = this;
     this.socket = socket;
     this.connected = true;
@@ -143,7 +142,7 @@
 
     socket.on("data", function (chunk) { self.handleData(chunk); });
     socket.on("error", function (err) {
-      console.warn("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Socket error: " + err.message);
+      console.warn("[opencord v" + PLUGIN_VERSION + "] Socket error: " + err.message);
       self.teardown();
       self.scheduleReconnect();
     });
@@ -154,11 +153,10 @@
     });
     socket.on("timeout", function () { socket.destroy(); });
 
-    // Perform handshake immediately
     this.sendFrame(OP_HANDSHAKE, { v: 1, client_id: this.clientId })
       .then(function () {
         self.handshaked = true;
-        console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Discord handshake complete.");
+        console.log("[opencord v" + PLUGIN_VERSION + "] Discord handshake complete.");
         if (self.onConnect) self.onConnect();
         if (self.onReady) self.onReady();
         if (self.pendingActivity) {
@@ -168,13 +166,13 @@
         }
       })
       .catch(function (err) {
-        console.warn("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Handshake failed: " + err.message);
+        console.warn("[opencord v" + PLUGIN_VERSION + "] Handshake failed: " + err.message);
         self.teardown();
         self.scheduleReconnect();
       });
   };
 
-  DiscordRPC.prototype.handleData = function (chunk) {
+  OpencordRPC.prototype.handleData = function (chunk) {
     var offset = 0;
     while (offset + 8 <= chunk.length) {
       var opcode = chunk.readInt32LE(offset);
@@ -188,23 +186,23 @@
     }
   };
 
-  DiscordRPC.prototype.handleFrame = function (opcode, payload) {
+  OpencordRPC.prototype.handleFrame = function (opcode, payload) {
     if (opcode !== 1) return; // DISPATCH only
     var evt = payload && payload.evt;
     if (evt === "ERROR") {
       var msg = payload && payload.data && payload.data.message
         ? payload.data.message
         : "Discord IPC error";
-      console.warn("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Discord error: " + msg);
+      console.warn("[opencord v" + PLUGIN_VERSION + "] Discord error: " + msg);
       if (this.onError) this.onError(new Error(msg));
     }
     if (evt === "READY") {
-      console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Discord READY received.");
+      console.log("[opencord v" + PLUGIN_VERSION + "] Discord READY received.");
       if (this.onReady) this.onReady();
     }
   };
 
-  DiscordRPC.prototype.sendFrame = function (opcode, payload) {
+  OpencordRPC.prototype.sendFrame = function (opcode, payload) {
     var self = this;
     return new Promise(function (resolve, reject) {
       if (!self.socket || !self.connected) {
@@ -229,7 +227,7 @@
     });
   };
 
-  DiscordRPC.prototype.setActivity = function (activity) {
+  OpencordRPC.prototype.setActivity = function (activity) {
     var self = this;
     if (!this.handshaked) {
       this.pendingActivity = activity;
@@ -242,17 +240,17 @@
       args: activity ? { activity: activity, pid: process.pid } : { pid: process.pid },
       nonce: nextNonce(),
     };
-    console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Setting Discord activity: " + (activity ? activity.name : "cleared"));
+    console.log("[opencord v" + PLUGIN_VERSION + "] Setting Discord activity: " + (activity ? activity.name : "cleared"));
     this.sendFrame(OP_ACTIVITY, payload).catch(function (err) {
-      console.warn("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Failed to set activity: " + err.message);
+      console.warn("[opencord v" + PLUGIN_VERSION + "] Failed to set activity: " + err.message);
     });
   };
 
-  DiscordRPC.prototype.clearActivity = function () {
+  OpencordRPC.prototype.clearActivity = function () {
     this.setActivity(null);
   };
 
-  DiscordRPC.prototype.scheduleReconnect = function () {
+  OpencordRPC.prototype.scheduleReconnect = function () {
     if (this.destroyed || this.reconnectTimer) return;
     this.connected = false;
     this.handshaked = false;
@@ -266,7 +264,7 @@
     this.reconnectAttempt = Math.min(this.reconnectAttempt + 1, 7);
 
     var self = this;
-    console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Reconnecting in " + delay + "ms...");
+    console.log("[opencord v" + PLUGIN_VERSION + "] Reconnecting in " + delay + "ms...");
     this.reconnectTimer = setTimeout(function () {
       self.reconnectTimer = null;
       if (!self.destroyed) self.connect();
@@ -274,14 +272,14 @@
     if (this.reconnectTimer.unref) this.reconnectTimer.unref();
   };
 
-  DiscordRPC.prototype.teardown = function () {
+  OpencordRPC.prototype.teardown = function () {
     this.connected = false;
     this.handshaked = false;
     if (this.socket) { try { this.socket.destroy(); } catch {}; this.socket = null; }
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
   };
 
-  DiscordRPC.prototype.disconnect = function () {
+  OpencordRPC.prototype.disconnect = function () {
     this.destroyed = true;
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     this.clearActivity();
@@ -302,18 +300,21 @@
     var rpc = null;
     var setupShown = false;
 
+    // Persistent elapsed time (like antigravity-rpc)
+    var activityStartTime = Date.now();
+
     // Load stored Client ID from OpenCode's durable storage.
     (async function () {
       try {
         storedClientId = await ctx.storage.get(STORAGE_KEY);
       } catch {}
       if (!isConfigured(storedClientId)) {
-        storedClientId = process.env.DISCORD_CLIENT_ID || null;
+        storedClientId = process.env.OPENCORD_CLIENT_ID || null;
       }
       configured = isConfigured(storedClientId);
 
       if (configured) {
-        console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Client ID loaded from storage. Connecting...");
+        console.log("[opencord v" + PLUGIN_VERSION + "] Client ID loaded from storage. Connecting...");
         startRPC(storedClientId);
       } else if (!setupShown) {
         setupShown = true;
@@ -326,16 +327,16 @@
         rpc.disconnect();
         rpc = null;
       }
-      rpc = new DiscordRPC(clientId);
+      rpc = new OpencordRPC(clientId);
       rpc.onReady = function () {
         refreshActivity();
-        console.log("[opencode-discord-rpc v" + PLUGIN_VERSION + "] Discord Rich Presence connected and active.");
+        console.log("[opencord v" + PLUGIN_VERSION + "] Discord Rich Presence connected and active.");
       };
       rpc.onConnect = function () {
         refreshActivity();
       };
       rpc.onError = function (err) {
-        console.warn("[opencode-discord-rpc v" + PLUGIN_VERSION + "] " + err.message);
+        console.warn("[opencord v" + PLUGIN_VERSION + "] " + err.message);
       };
       rpc.connect();
     }
@@ -351,10 +352,10 @@
 
     function showSetupNotice() {
       console.warn(
-        "\n[opencode-discord-rpc v" + PLUGIN_VERSION + "] Discord Rich Presence — not configured yet.\n" +
+        "\n[opencord v" + PLUGIN_VERSION + "] Discord Rich Presence — not configured yet.\n" +
         "  1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
         "  2. Copy the Client ID from General Information\n" +
-        "  3. Run in OpenCode: /discord-rpc setup <YourClientID>\n" +
+        "  3. Run in OpenCode: /opencord setup <YourClientID>\n" +
         "  4. Stored automatically — no env vars needed.\n"
       );
     }
@@ -362,6 +363,7 @@
     // State tracking.
     var activeSessionID = null;
     var activeSessionTitle = "OpenCode";
+    var activeFile = null;
     var isWorking = false;
     var currentTool = null;
     var waitingForInput = false;
@@ -370,10 +372,12 @@
     function clearActivityState() {
       activeSessionID = null;
       activeSessionTitle = "OpenCode";
+      activeFile = null;
       isWorking = false;
       currentTool = null;
       waitingForInput = false;
       lastActivityKey = null;
+      activityStartTime = Date.now();
       if (rpc) rpc.clearActivity();
     }
 
@@ -401,7 +405,7 @@
           name: "OpenCode",
           state: null,
           details: null,
-          timestamps: null,
+          timestamps: { start: activityStartTime },
           assets: { large_image: "opencode", large_text: "OpenCode" },
         };
       }
@@ -412,7 +416,7 @@
           name: "Waiting for input",
           state: activeSessionTitle,
           details: null,
-          timestamps: { start: now },
+          timestamps: { start: activityStartTime },
           assets: { large_image: "opencode", large_text: "OpenCode — Waiting for input" },
         };
       }
@@ -420,8 +424,8 @@
         return {
           name: "Using " + toolLabel(currentTool),
           state: activeSessionTitle,
-          details: null,
-          timestamps: { start: now },
+          details: activeFile || null,
+          timestamps: { start: activityStartTime },
           assets: { large_image: "opencode", large_text: "OpenCode — " + toolLabel(currentTool) },
         };
       }
@@ -429,16 +433,16 @@
         return {
           name: "Working in OpenCode",
           state: activeSessionTitle,
-          details: null,
-          timestamps: { start: now },
+          details: activeFile || null,
+          timestamps: { start: activityStartTime },
           assets: { large_image: "opencode", large_text: "OpenCode — Working on " + activeSessionTitle },
         };
       }
       return {
         name: "Idling in OpenCode",
         state: activeSessionTitle,
-        details: null,
-        timestamps: null,
+        details: activeFile || null,
+        timestamps: { start: activityStartTime },
         assets: { large_image: "opencode", large_text: "OpenCode — " + activeSessionTitle },
       };
     }
@@ -473,9 +477,11 @@
           if (data.parentID) return;
           activeSessionID = data.sessionID;
           activeSessionTitle = data.title || "OpenCode";
+          activeFile = null;
           isWorking = false;
           currentTool = null;
           waitingForInput = false;
+          activityStartTime = Date.now();
           refreshActivity();
           break;
 
@@ -495,6 +501,7 @@
           isWorking = true;
           currentTool = null;
           waitingForInput = false;
+          activityStartTime = Date.now();
           if (data.title) activeSessionTitle = data.title;
           refreshActivity();
           break;
@@ -522,6 +529,7 @@
           isWorking = true;
           currentTool = data.id || data.tool || null;
           waitingForInput = false;
+          activityStartTime = Date.now();
           refreshActivity();
           break;
 
@@ -532,11 +540,20 @@
           refreshActivity();
           break;
 
+        case "session.text.delta":
+          // Track current file being edited from text deltas
+          if (data && data.filePath) {
+            activeFile = data.filePath.split(/[\\\/]/).pop();
+          }
+          refreshActivity();
+          break;
+
         case "permission.asked":
           if (sessionID && sessionID !== activeSessionID) return;
           activeSessionID = sessionID || activeSessionID;
           waitingForInput = true;
           currentTool = null;
+          activityStartTime = Date.now();
           refreshActivity();
           break;
 
@@ -547,11 +564,11 @@
       }
     }
 
-    // Commands: /discord-rpc setup | status | enable | disable | test
+    // Commands: /opencord setup | status | enable | disable | test
     try {
       ctx.command.transform(function (editor) {
         editor.add({
-          name: "discord-rpc",
+          name: "opencord",
           description: "Configure Discord Rich Presence (setup, status, enable, disable, test)",
           execute: async function (input) {
             var sessionID = input.sessionID;
@@ -571,13 +588,13 @@
               var clientId = parts.slice(1).join(" ").trim();
               if (!clientId) {
                 await reply(
-                  "🔧 Discord Rich Presence setup\n\n" +
+                  "🔧 Opencord setup\n\n" +
                   "1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
                   "2. Copy the Client ID from General Information\n" +
-                  "3. Run: /discord-rpc setup <YourClientID>\n" +
-                  "   Example: /discord-rpc setup 123456789012345678\n" +
+                  "3. Run: /opencord setup <YourClientID>\n" +
+                  "   Example: /opencord setup 123456789012345678\n" +
                   "4. Stored automatically — no env vars needed.\n\n" +
-                  "Check status: /discord-rpc status"
+                  "Check status: /opencord status"
                 );
                 return;
               }
@@ -589,7 +606,7 @@
                 await reply(
                   "✅ Discord Client ID stored!\n" +
                   "Rich Presence is now active — your Discord profile will show your OpenCode session status.\n" +
-                  "Check status: /discord-rpc status"
+                  "Check status: /opencord status"
                 );
               } catch (err) {
                 await reply("❌ Failed to store Client ID: " + err.message);
@@ -601,14 +618,14 @@
               var configuredMsg = configured ? "✅ Configured" : "❌ Not configured";
               var connectedMsg = rpc && rpc.connected ? " — connected to Discord" : " — not connected";
               var clientMsg = storedClientId ? " (ID: " + storedClientId + ")" : "";
-              await reply("Discord Rich Presence: " + configuredMsg + connectedMsg + clientMsg + "\n" +
-                "Run /discord-rpc setup <ClientID> to configure.");
+              await reply("Opencord: " + configuredMsg + connectedMsg + clientMsg + "\n" +
+                "Run /opencord setup <ClientID> to configure.");
               return;
             }
 
             if (action === "enable") {
               if (!configured) {
-                await reply("❌ Not configured. Run /discord-rpc setup first.");
+                await reply("❌ Not configured. Run /opencord setup first.");
                 return;
               }
               if (rpc && rpc.connected) {
@@ -616,19 +633,19 @@
                 return;
               }
               startRPC(storedClientId);
-              await reply("✅ Discord Rich Presence enabled.");
+              await reply("✅ Opencord enabled.");
               return;
             }
 
             if (action === "disable") {
               stopRPC();
-              await reply("✅ Discord Rich Presence disabled.");
+              await reply("✅ Opencord disabled.");
               return;
             }
 
             if (action === "test") {
               if (!configured) {
-                await reply("❌ Not configured. Run /discord-rpc setup first.");
+                await reply("❌ Not configured. Run /opencord setup first.");
                 return;
               }
               if (!rpc || !rpc.connected) {
@@ -639,9 +656,8 @@
                 }, 2000);
                 return;
               }
-              // Send a test activity
               rpc.setActivity({
-                name: "Testing OpenCode RPC",
+                name: "Testing OpenCode Opencord",
                 state: "Discord Rich Presence test",
                 details: null,
                 timestamps: { start: Date.now() },
@@ -654,14 +670,13 @@
               return;
             }
 
-            // Unknown action — show help.
             await reply(
-              "Discord Rich Presence commands:\n" +
-              "  /discord-rpc setup <ClientID>   — Configure your Discord Client ID\n" +
-              "  /discord-rpc status             — Check configuration status\n" +
-              "  /discord-rpc enable             — Connect to Discord\n" +
-              "  /discord-rpc disable            — Disconnect from Discord\n" +
-              "  /discord-rpc test               — Send a test activity to Discord\n\n" +
+              "Opencord commands:\n" +
+              "  /opencord setup <ClientID>   — Configure your Discord Client ID\n" +
+              "  /opencord status             — Check configuration status\n" +
+              "  /opencord enable             — Connect to Discord\n" +
+              "  /opencord disable            — Disconnect from Discord\n" +
+              "  /opencord test               — Send a test activity to Discord\n\n" +
               "Get a Client ID at " + DISCORD_PORTAL_URL
             );
           },
@@ -674,10 +689,6 @@
       if (rpc) rpc.disconnect();
     };
   }
-
-  // ┌─────────────────────────────────────────────────────────────────────┐
-  // │ Exports (GSD-style dual V1/V2 export)                               │
-  // └─────────────────────────────────────────────────────────────────────┘
 
   var pluginExport = {
     id: PLUGIN_ID,
