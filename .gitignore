@@ -1,9 +1,0 @@
-node_modules/
-package-lock.json
-npm-debug.log*
-.DS_Thumbs
-Thumbs.db
-.env
-.env.local
-*.log
-coverage/
