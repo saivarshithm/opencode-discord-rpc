@@ -1,114 +1,89 @@
 # opencode-discord-rpc
 
-[Discord Rich Presence](https://discord.com/developers/docs/rich-presence/how-to) for [OpenCode](https://opencode.ai/). Show your current OpenCode session directly in your Discord profile — just like the popular VS Code Discord RPC extensions.
+Discord Rich Presence for [OpenCode](https://opencode.ai/) — show your current session in your Discord profile.
 
-| OpenCode state | Discord activity |
-|---|---|
-| No active session | "OpenCode" |
-| Idle | "Idling in OpenCode" |
-| Executing | "Working in OpenCode" |
-| Tool running | "Using <tool name>" (e.g. "Using bash") |
-| Waiting for permission/input | "Waiting for input" |
+Single-file CommonJS plugin (like [GSD](https://github.com/saivarshithm/gsd)). No `npm install` needed — just drop `discord-rpc.js` into your OpenCode plugins folder.
 
-Your session title appears as the activity state whenever a session is active.
+## Install (30 seconds)
 
-## Why a Discord Client ID is required
+### 1. Get a Discord Client ID (one-time)
 
-Discord **requires** every Rich Presence integration to be registered as a Discord application with a Client ID. This is a Discord platform rule — not something this plugin or OpenCode can bypass.
+Discord requires every Rich Presence integration to register a free application:
 
-Even the popular VS Code "Discord RPC" extensions require you to create your own Discord app and paste in a Client ID. There's no way to make it "just work" with only the Discord desktop app installed.
-
-Creating an application is free and takes about 2 minutes:
-
-1. Go to the [Discord Developer Portal](https://discord.com/developers/applications)
-2. Click **New Application** → give it a name (e.g. "OpenCode RPC")
+1. Go to https://discord.com/developers/applications → **New Application**
+2. Give it a name (e.g. "OpenCode RPC")
 3. Go to **General Information** → copy the **Client ID**
-4. (Optional) Go to **Rich Presence → Art Assets** and upload an image named `opencode` so your activity shows a custom logo
-5. Paste the Client ID into your OpenCode config (see Installation)
 
-You only need to do this once.
+### 2. Set the Client ID (one-time)
 
-## Installation
-
-Open your global OpenCode config at `~/.config/opencode/opencode.jsonc` and add the plugin:
-
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": [
-    {
-      "package": "opencode-discord-rpc",
-      "options": {
-        "clientId": "YOUR_DISCORD_CLIENT_ID"
-      }
-    }
-  ]
-}
+**Windows (PowerShell):**
+```powershell
+setx DISCORD_CLIENT_ID "YOUR_CLIENT_ID"
 ```
+Restart your terminal after running this.
 
-Alternatively, set the Client ID via environment variable instead of config options:
+**macOS / Linux:**
+```bash
+export DISCORD_CLIENT_ID="YOUR_CLIENT_ID"
+```
+Add it to your `~/.bashrc` or `~/.zshrc` to make it permanent.
+
+### 3. Install the plugin
+
+Copy `discord-rpc.js` to your OpenCode plugins folder:
+
+```powershell
+# Windows
+Copy-Item discord-rpc.js "$HOME\.config\opencode\plugins\discord-rpc.js"
+```
 
 ```bash
-export DISCORD_CLIENT_ID=YOUR_DISCORD_CLIENT_ID
+# macOS / Linux
+cp discord-rpc.js ~/.config/opencode/plugins/discord-rpc.js
 ```
 
-Then reload OpenCode:
+### 4. Enable it in your config
 
-```
-/reload
-```
-
-### Installing directly from GitHub
+Add to `~/.config/opencode/opencode.jsonc`:
 
 ```jsonc
 {
   "plugins": [
-    "https://github.com/opencode-community/opencode-discord-rpc"
+    "./plugins/discord-rpc.js"
   ]
 }
 ```
 
-Or install the npm package:
+Or use the example config: copy `opencode.jsonc.example` to `~/.config/opencode/opencode.jsonc`.
 
-```jsonc
-{
-  "plugins": ["opencode-discord-rpc"]
-}
-```
+### 5. Reload OpenCode
 
-## Configuration
+Run `/reload` in OpenCode.
 
-| Option | Env var | Description |
-|---|---|---|
-| `clientId` | `DISCORD_CLIENT_ID` | Your Discord application Client ID (required) |
+That's it. Your Discord profile will now show your OpenCode session status.
 
-Plugin options take precedence over the environment variable.
+## Usage
+
+Run `/discord-rpc setup` inside OpenCode for a quick setup reminder.
+
+## Presence states
+
+| OpenCode state | Discord shows |
+|---|---|
+| No session | "OpenCode" |
+| Idle | "Idling in OpenCode" |
+| Executing | "Working in OpenCode" |
+| Tool running | "Using bash" / "Using edit" etc. |
+| Waiting for input | "Waiting for input" |
+
+## Uninstall
+
+Remove `./plugins/discord-rpc.js` from your `opencode.jsonc` plugins list and run `/reload`.
 
 ## How it works
 
-1. The plugin connects to Discord's local IPC pipe (Windows: `\\.\pipe\discord-ipc-0`, macOS/Linux: `~/.../discord-ipc-0`)
-2. It subscribes to OpenCode's session events (created, execution started/stopped, tool called, permission asked, etc.)
-3. It maps those events to Discord Rich Presence activities and keeps your status in sync
-4. If Discord isn't running, the plugin silently retries in the background until it is
-
-## Uninstalling
-
-Remove the plugin entry from your `opencode.jsonc` and run `/reload`.
-
-## Developing
-
-```bash
-git clone https://github.com/opencode-community/opencode-discord-rpc.git
-cd opencode-discord-rpc
-npm install
-npm test        # syntax check
-npm publish     # publish to npm
-```
+Connects to Discord's local IPC pipe and sends Rich Presence updates based on OpenCode session events (created, execution started/stopped, tool called, permission asked, etc.). Automatically reconnects if Discord isn't running.
 
 ## License
 
 [MIT](LICENSE)
-
-## Docs
-
-Full documentation website: **[opencode-community.github.io/opencode-discord-rpc](https://opencode-community.github.io/opencode-discord-rpc)**
