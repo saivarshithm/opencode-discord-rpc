@@ -2,17 +2,13 @@
 // Single-file CommonJS plugin (no npm install required). Drop into
 // ~/.config/opencode/plugins/discord-rpc.js and it just works.
 //
-// Discord requires every Rich Presence integration to register a free
-// application at https://discord.com/developers/applications and use its
-// Client ID. This plugin makes that setup as painless as possible:
-//   • On first run it prints a one-line setup link
-//   • Run /discord-rpc setup inside OpenCode for guided setup
-//   • Client ID is stored in the DISCORD_CLIENT_ID env var (set once, works forever)
+// First-run flow (like VS Code Discord RPC):
+//   1. Plugin loads, no Client ID → shows setup instructions in OpenCode console
+//   2. User creates a free Discord app at https://discord.com/developers/applications
+//   3. User runs: /discord-rpc setup <ClientID>
+//   4. Client ID is stored in OpenCode's durable storage — set once, works forever
 //
-// Set the env var once:
-//   Windows (PowerShell):   setx DISCORD_CLIENT_ID "YOUR_CLIENT_ID"
-//   macOS/Linux:            export DISCORD_CLIENT_ID="YOUR_CLIENT_ID"
-//   Then reload OpenCode:   /reload
+// No env vars, no PowerShell, no manual config editing required after install.
 
 (function () {
   "use strict";
@@ -271,37 +267,61 @@
 
   var PLUGIN_ID = "opencode-discord-rpc";
   var DISCORD_PORTAL_URL = "https://discord.com/developers/applications";
-
-  function resolveClientId(options) {
-    var env = process.env.DISCORD_CLIENT_ID;
-    if (env && env.trim()) return env.trim();
-    if (options && options.clientId && options.clientId.trim()) return options.clientId.trim();
-    return null;
-  }
+  var STORAGE_KEY = "clientId";
 
   function isConfigured(clientId) {
-    return !!clientId && clientId.length > 0;
+    return !!clientId && clientId.trim().length > 0;
   }
 
   function setup(ctx) {
-    var clientId = resolveClientId(ctx.options);
-    var configured = isConfigured(clientId);
+    var storedClientId = null;
+    var configured = false;
+    var rpc = null;
 
-    var rpc = new DiscordRPC(clientId);
-    rpc.onReady = function () {
-      refreshActivity();
-    };
-    rpc.onError = function (err) {
-      if (!configured) {
-        console.warn(
-          "[opencode-discord-rpc] Discord Client ID not configured. " +
-          "Create a free app at " + DISCORD_PORTAL_URL + " and set DISCORD_CLIENT_ID env var."
-        );
-        return;
+    // Try to load stored Client ID from OpenCode's durable storage.
+    (async function () {
+      try {
+        storedClientId = await ctx.storage.get(STORAGE_KEY);
+      } catch {}
+      if (!isConfigured(storedClientId)) {
+        // Fallback to env var.
+        storedClientId = process.env.DISCORD_CLIENT_ID || null;
       }
-      console.warn("[opencode-discord-rpc]", err.message);
-    };
+      configured = isConfigured(storedClientId);
 
+      if (configured) {
+        startRPC(storedClientId);
+      } else {
+        showSetupNotice();
+      }
+    })();
+
+    function startRPC(clientId) {
+      if (rpc) {
+        rpc.disconnect();
+        rpc = null;
+      }
+      rpc = new DiscordRPC(clientId);
+      rpc.onReady = function () {
+        refreshActivity();
+      };
+      rpc.onError = function (err) {
+        console.warn("[opencode-discord-rpc]", err.message);
+      };
+      rpc.connect();
+    }
+
+    function showSetupNotice() {
+      console.warn(
+        "\n[opencode-discord-rpc] Discord Rich Presence not configured.\n" +
+        "  1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
+        "  2. Copy the Client ID from General Information\n" +
+        "  3. Run in OpenCode: /discord-rpc setup <YourClientID>\n" +
+        "  4. Done — stored automatically, no env vars needed.\n"
+      );
+    }
+
+    // State tracking.
     var activeSessionID = null;
     var activeSessionTitle = "OpenCode";
     var isWorking = false;
@@ -376,6 +396,7 @@
     }
 
     function refreshActivity() {
+      if (!rpc || !configured) return;
       var activity = activityForState();
       var key = JSON.stringify(activity);
       if (key === lastActivityKey) return;
@@ -390,11 +411,8 @@
       currentTool = null;
       waitingForInput = false;
       lastActivityKey = null;
-      rpc.clearActivity();
+      if (rpc) rpc.clearActivity();
     }
-
-    // Best-effort connect (retries automatically if Discord isn't running).
-    rpc.connect();
 
     // Subscribe to OpenCode events.
     var controller = new AbortController();
@@ -491,21 +509,57 @@
       }
     }
 
-    // Auto-setup command: /discord-rpc setup
+    // Setup command: /discord-rpc setup <ClientID>
     try {
       ctx.command.transform(function (editor) {
         editor.add({
           name: "discord-rpc",
-          description: "Set up Discord Rich Presence for OpenCode",
-          execute: function () {
-            ctx.session.prompt({
-              text: "Discord Rich Presence setup:\n" +
-                "1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
-                "2. Copy the Client ID from General Information\n" +
-                "3. Run: setx DISCORD_CLIENT_ID \"YOUR_CLIENT_ID\" (Windows) or export DISCORD_CLIENT_ID=... (Mac/Linux)\n" +
-                "4. Restart your terminal, then /reload OpenCode",
-              delivery: "queue",
-            });
+          description: "Set up Discord Rich Presence (store your Discord Client ID)",
+          execute: async function (input) {
+            var text = (input && input.prompt && input.prompt.text) || "";
+            var parts = text.trim().split(/\s+/);
+            var action = parts[0];
+            var clientId = parts.slice(1).join(" ").trim();
+
+            if (action === "setup" && clientId) {
+              try {
+                await ctx.storage.set(STORAGE_KEY, clientId);
+                storedClientId = clientId;
+                configured = true;
+                startRPC(clientId);
+                await ctx.session.prompt({
+                  sessionID: input.sessionID,
+                  text: "✅ Discord Client ID stored. Rich Presence is now active.\n" +
+                    "Your Discord profile will show your OpenCode session status.\n" +
+                    "Run /reload to restart if needed.",
+                  delivery: "steer",
+                });
+              } catch (err) {
+                await ctx.session.prompt({
+                  sessionID: input.sessionID,
+                  text: "❌ Failed to store Client ID: " + err.message,
+                  delivery: "steer",
+                });
+              }
+            } else if (action === "status") {
+              await ctx.session.prompt({
+                sessionID: input.sessionID,
+                text: configured
+                  ? "✅ Discord Rich Presence is configured and active."
+                  : "❌ Not configured. Run: /discord-rpc setup <YourClientID>",
+                delivery: "steer",
+              });
+            } else {
+              await ctx.session.prompt({
+                sessionID: input.sessionID,
+                text: "Discord Rich Presence setup:\n" +
+                  "1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
+                  "2. Copy the Client ID from General Information\n" +
+                  "3. Run: /discord-rpc setup <YourClientID>\n" +
+                  "4. Check status: /discord-rpc status",
+                delivery: "steer",
+              });
+            }
           },
         });
       });
@@ -513,7 +567,7 @@
 
     return function cleanup() {
       controller.abort();
-      rpc.disconnect();
+      if (rpc) rpc.disconnect();
     };
   }
 
@@ -526,7 +580,6 @@
     setup: setup,
   };
 
-  // V1 compatibility (optional server hook shape)
   pluginExport.server = function () {
     return {};
   };
