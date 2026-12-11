@@ -495,11 +495,22 @@ test("the first adapter promotes to core and later adapters join it", async () =
       const last = activities[activities.length - 1];
       return last && last.state === "OpenCode · One";
     });
+
+    // Stopping the owner shuts its core down and frees the endpoint, so a
+    // host plugin reload cannot leave an orphaned core serving stale code.
+    const owner = first.core ? first : second;
+    const ownedCore = owner.core;
+    owner.stop();
+    await ownedCore.stop();
+    let remaining = await probeCore(endpoint);
+    for (let i = 0; i < 50 && remaining; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      remaining = await probeCore(endpoint);
+    }
+    assert.equal(remaining, null, "endpoint should be released after the owner stops");
   } finally {
     first.stop();
     second.stop();
-    const core = first.core || second.core;
-    if (core) await core.stop();
     if (previousIpc === undefined) delete process.env.OPENCORD_IPC_PATH;
     else process.env.OPENCORD_IPC_PATH = previousIpc;
     await closeServer(server);

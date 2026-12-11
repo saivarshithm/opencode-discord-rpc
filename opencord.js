@@ -857,6 +857,7 @@
     this.duplicate = false;
     this.existingStatus = null;
     this.stopping = false;
+    this.stopPromise = null;
     this.ownsEndpoint = false;
     this.timers = new Set();
     this.idleSince = Date.now();
@@ -1388,7 +1389,13 @@
     attempt(activity, true).catch(function () {});
   };
 
-  OpencordCore.prototype.stop = async function () {
+  OpencordCore.prototype.stop = function () {
+    if (this.stopPromise) return this.stopPromise;
+    this.stopPromise = this.stopInternal();
+    return this.stopPromise;
+  };
+
+  OpencordCore.prototype.stopInternal = async function () {
     if (this.stopping) return;
     this.stopping = true;
     this.timers.forEach(function (timer) { clearTimeout(timer); });
@@ -1824,6 +1831,14 @@
     this.connected = false;
     this.rejectAll(new Error("Opencord adapter stopped"));
     this.sessions.clear();
+
+    // If this adapter owned the core, shut it down too. Otherwise a host
+    // plugin reload would leave an orphaned core (running the old code and
+    // reporting the old version) serving the newly loaded plugin.
+    var core = this.core;
+    this.core = null;
+    this.coreStarting = null;
+    if (core) core.stop().catch(function () {});
   };
 
   // ┌─────────────────────────────────────────────────────────────────────┐
