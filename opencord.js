@@ -2607,8 +2607,10 @@
 
   function detectOpenCodeConfigDirs() {
     var home = os.homedir();
+    if (process.env.OPENCORD_OPENCODE_CONFIG) {
+      return [path.resolve(process.env.OPENCORD_OPENCODE_CONFIG)];
+    }
     var candidates = [];
-    if (process.env.OPENCORD_OPENCODE_CONFIG) candidates.push(process.env.OPENCORD_OPENCODE_CONFIG);
     if (process.env.XDG_CONFIG_HOME) candidates.push(path.join(process.env.XDG_CONFIG_HOME, "opencode"));
     candidates.push(path.join(home, ".config", "opencode"));
     if (process.platform === "win32" && process.env.APPDATA) {
@@ -2694,21 +2696,23 @@
     var source = embeddedPlugin(version);
     var dirs = detectOpenCodeConfigDirs();
     var rows = [];
-    var hookDir = path.join(userHome(), ".opencord");
-    var hookClient = path.join(hookDir, "opencord.js");
-    try {
-      fs.mkdirSync(hookDir, { recursive: true });
-      if (fs.existsSync(hookClient) &&
-          fs.readFileSync(hookClient, "utf8").indexOf(PLUGIN_MARKER) === -1) {
-        rows.push({ host: "Hook runtime", status: "skipped (target is not an Opencord file)", path: hookClient });
+    if (!options.skipHooks) {
+      var hookDir = path.join(userHome(), ".opencord");
+      var hookClient = path.join(hookDir, "opencord.js");
+      try {
+        fs.mkdirSync(hookDir, { recursive: true });
+        if (fs.existsSync(hookClient) &&
+            fs.readFileSync(hookClient, "utf8").indexOf(PLUGIN_MARKER) === -1) {
+          rows.push({ host: "Hook runtime", status: "skipped (target is not an Opencord file)", path: hookClient });
+          return rows;
+        } else {
+          fs.writeFileSync(hookClient, source);
+          rows.push({ host: "Hook runtime", status: "installed v" + version, path: hookClient });
+        }
+      } catch (err) {
+        rows.push({ host: "Hook runtime", status: "failed: " + err.message, path: hookClient });
         return rows;
-      } else {
-        fs.writeFileSync(hookClient, source);
-        rows.push({ host: "Hook runtime", status: "installed v" + version, path: hookClient });
       }
-    } catch (err) {
-      rows.push({ host: "Hook runtime", status: "failed: " + err.message, path: hookClient });
-      return rows;
     }
 
     dirs.forEach(function (dir) {
@@ -2735,23 +2739,28 @@
       }
     });
 
-    rows = rows.concat(installHookAdapters("install"));
-    rows.push({ host: "ChatGPT chat/plugin", status: "unsupported (no local session lifecycle API; MCP is not a presence transport)", path: "" });
+    if (!options.skipHooks) {
+      rows = rows.concat(installHookAdapters("install"));
+      rows.push({ host: "ChatGPT chat/plugin", status: "unsupported (no local session lifecycle API; MCP is not a presence transport)", path: "" });
+    }
     return rows;
   }
 
-  function uninstallPlugin() {
+  function uninstallPlugin(options) {
+    options = options || {};
     var dirs = detectOpenCodeConfigDirs();
     var rows = [];
-    rows = rows.concat(installHookAdapters("remove"));
-    var hookClient = path.join(userHome(), ".opencord", "opencord.js");
-    try {
-      if (fs.existsSync(hookClient) && fs.readFileSync(hookClient, "utf8").indexOf(PLUGIN_MARKER) !== -1) {
-        fs.unlinkSync(hookClient);
-        rows.push({ host: "Hook runtime", status: "removed", path: hookClient });
+    if (!options.skipHooks) {
+      rows = rows.concat(installHookAdapters("remove"));
+      var hookClient = path.join(userHome(), ".opencord", "opencord.js");
+      try {
+        if (fs.existsSync(hookClient) && fs.readFileSync(hookClient, "utf8").indexOf(PLUGIN_MARKER) !== -1) {
+          fs.unlinkSync(hookClient);
+          rows.push({ host: "Hook runtime", status: "removed", path: hookClient });
+        }
+      } catch (err) {
+        rows.push({ host: "Hook runtime", status: "failed: " + err.message, path: hookClient });
       }
-    } catch (err) {
-      rows.push({ host: "Hook runtime", status: "failed: " + err.message, path: hookClient });
     }
     dirs.forEach(function (dir) {
       var target = path.join(dir, "plugins", "opencord.js");
@@ -2879,22 +2888,41 @@
     }
 
     if (cmd === "install" || cmd === "repair") {
-      var rows = installPlugin({ force: cmd === "repair" });
-      console.log("Opencord install (" + (cmd === "repair" ? "repair" : "install") + "):");
+      var openCodeOnly = argv[1] === "opencode";
+      if (argv[1] && !openCodeOnly) {
+        console.error("The optional install scope is `opencode`.");
+        process.exitCode = 2;
+        return;
+      }
+      var rows = installPlugin({ force: cmd === "repair", skipHooks: openCodeOnly });
+      console.log("Opencord " + (cmd === "repair" ? "repair" : "install") +
+        (openCodeOnly ? " (OpenCode only):" : ":"));
       printRows(rows);
-      console.log("\nRestart/reload each detected host, then complete any host trust review.");
-      console.log("Codex hooks require review in /hooks. Presence acknowledgement is separate from visible Discord rendering.");
-      console.log("Antigravity remains unqualified until a named version range and visible end-to-end test pass.");
-      console.log("Presence starts automatically; no Discord app or ID entry is needed in release builds.");
+      if (openCodeOnly) {
+        console.log("\nReload OpenCode with /reload.");
+      } else {
+        console.log("\nRestart/reload each detected host, then complete any host trust review.");
+        console.log("Codex hooks require review in /hooks. Presence acknowledgement is separate from visible Discord rendering.");
+        console.log("Antigravity remains unqualified until a named version range and visible end-to-end test pass.");
+        console.log("Presence starts automatically; no Discord app or ID entry is needed in release builds.");
+      }
       return;
     }
 
     if (cmd === "uninstall") {
-      var removed = uninstallPlugin();
-      var response = await oneShot(endpoint, { v: PROTOCOL_VERSION, type: "shutdown" });
-      console.log("Opencord uninstall:");
+      var openCodeUninstall = argv[1] === "opencode";
+      if (argv[1] && !openCodeUninstall) {
+        console.error("The optional uninstall scope is `opencode`.");
+        process.exitCode = 2;
+        return;
+      }
+      var removed = uninstallPlugin({ skipHooks: openCodeUninstall });
+      var response = openCodeUninstall ? null : await oneShot(endpoint, { v: PROTOCOL_VERSION, type: "shutdown" });
+      console.log("Opencord uninstall" + (openCodeUninstall ? " (OpenCode only):" : ":"));
       printRows(removed);
-      console.log(response ? "\nLocal core stopped; presence cleared." : "\nLocal core was not running.");
+      if (!openCodeUninstall) {
+        console.log(response ? "\nLocal core stopped; presence cleared." : "\nLocal core was not running.");
+      }
       return;
     }
 
@@ -2902,7 +2930,7 @@
       var status = await probeCore(endpoint);
       if (!status) {
         console.log("local core: not running");
-        console.log("hint: open a supported host or run `node opencord.js install`");
+        console.log("hint: open OpenCode or run `node opencord.js install opencode`");
         process.exitCode = 1;
         return;
       }
@@ -2935,7 +2963,7 @@
       var doctorStatus = await probeCore(endpoint);
       console.log("\n" + describeCoreStatus(doctorStatus));
       if (!doctorStatus) {
-        console.log("next: run `node opencord.js install`, then open OpenCode.");
+        console.log("next: run `node opencord.js install opencode`, then reload OpenCode.");
       } else if (doctorStatus.stages && doctorStatus.stages.handshake !== "ready") {
         console.log("next: start Discord desktop, then reopen OpenCode.");
       } else if (doctorStatus.stages && doctorStatus.stages.activity === "rejected") {
@@ -2947,9 +2975,9 @@
     console.log(
       "Opencord v" + PLUGIN_VERSION + "\n\n" +
       "Commands:\n" +
-      "  install      Install the OpenCode plugin into detected config directories\n" +
-      "  repair       Rewrite the plugin even if it already exists\n" +
-      "  uninstall    Remove the plugin and stop the local core\n" +
+      "  install [opencode]  Install the plugin (optionally OpenCode only)\n" +
+      "  repair [opencode]   Repair the plugin (optionally OpenCode only)\n" +
+      "  uninstall [opencode] Remove adapters or only the OpenCode plugin\n" +
       "  status       Query the local core (stages, sessions, activity)\n" +
       "  stop         Stop the local core and clear presence\n" +
       "  doctor       Show install, endpoint, and core diagnostics\n" +

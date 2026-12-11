@@ -466,6 +466,39 @@ test("installer is idempotent, pins the version, and removes only its own file",
   }
 });
 
+test("OpenCode-only install leaves other host configs untouched", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "opencord-opencode-only-"));
+  const opencodeConfig = path.join(home, "opencode-config");
+  const claudeDir = path.join(home, ".claude");
+  const previousConfig = process.env.OPENCORD_OPENCODE_CONFIG;
+  const previousHome = process.env.OPENCORD_HOME;
+  process.env.OPENCORD_HOME = home;
+  process.env.OPENCORD_OPENCODE_CONFIG = opencodeConfig;
+  fs.mkdirSync(opencodeConfig, { recursive: true });
+  fs.mkdirSync(claudeDir, { recursive: true });
+  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({ custom: true }));
+  try {
+    const installed = installPlugin({ skipHooks: true });
+    const target = path.join(opencodeConfig, "plugins", "opencord.js");
+    assert.equal(installed.length, 1);
+    assert.equal(installed[0].host, "OpenCode");
+    assert.equal(fs.existsSync(target), true);
+    assert.equal(fs.existsSync(path.join(home, ".opencord", "opencord.js")), false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeDir, "settings.json"), "utf8")), { custom: true });
+
+    const removed = uninstallPlugin({ skipHooks: true });
+    assert.equal(removed.length, 1);
+    assert.equal(removed[0].status, "removed");
+    assert.equal(fs.existsSync(target), false);
+  } finally {
+    if (previousConfig === undefined) delete process.env.OPENCORD_OPENCODE_CONFIG;
+    else process.env.OPENCORD_OPENCODE_CONFIG = previousConfig;
+    if (previousHome === undefined) delete process.env.OPENCORD_HOME;
+    else process.env.OPENCORD_HOME = previousHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("the first adapter promotes to core and later adapters join it", async () => {
   const activities = [];
   const discordPipe = makeEndpoint("discord");

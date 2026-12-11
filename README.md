@@ -33,12 +33,10 @@ Release builds carry the project-owned Discord identity, injected at build time.
 2. Install it into the detected OpenCode config:
 
 ```bash
-node opencord.js install
+node opencord.js install opencode
 ```
 
-The installer writes the OpenCode plugin and a local hook runner under `~/.opencord/`, then merges hooks only into detected host configs. Repair is repeatable and uninstall removes only Opencord-owned entries. It never bypasses host trust or policy.
-
-3. Reload each detected host. In Codex, review the new hook definitions with `/hooks` before trusting them.
+The OpenCode-only installer writes the plugin into the detected OpenCode config and leaves other host settings untouched. Reload OpenCode with `/reload`. The general `install` command also configures detected hook hosts.
 
 `/opencord status` should show `identity: build-injected` and, once Discord answers, `handshake: ready`. Hook configuration installed is not the same as host support verified or activity visibly rendered.
 
@@ -116,9 +114,10 @@ Run these with the same JavaScript runtime that runs the plugin, or with Node 18
 
 | Command | Description |
 |---|---|
-| `node opencord.js install` | Install the OpenCode plugin plus adapters for detected host configs |
-| `node opencord.js repair` | Idempotently repair Opencord-owned plugin and hook entries |
-| `node opencord.js uninstall` | Remove Opencord-owned host config entries and stop the local core |
+| `node opencord.js install opencode` | Install only the OpenCode plugin |
+| `node opencord.js repair opencode` | Repair only the OpenCode plugin |
+| `node opencord.js uninstall opencode` | Remove only the OpenCode plugin |
+| `node opencord.js install` / `repair` / `uninstall` | Manage the plugin plus detected hook hosts |
 | `node opencord.js disable <host>` / `enable <host>` | Independently disable or re-enable a hook adapter |
 | `node opencord.js status` | Query the local core: adapters, sessions, endpoint, handshake, activity |
 | `node opencord.js stop` | Stop the local core and clear presence |
