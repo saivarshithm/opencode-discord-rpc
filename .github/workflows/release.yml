@@ -44,7 +44,11 @@ jobs:
       - name: Verify no placeholder remains
         run: |
           if grep -q "__OPENCORD_BUILD_APP_ID__" dist/opencord.js; then
-            echo "Placeholder still present in the release artifact"
+            echo "Identity placeholder still present in the release artifact"
+            exit 1
+          fi
+          if grep -q "__OPENCORD_VERSION__" dist/opencord.js; then
+            echo "Version placeholder still present in the release artifact"
             exit 1
           fi
 

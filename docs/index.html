@@ -476,17 +476,17 @@
     <div class="step">
       <div class="step-number">1</div>
       <h3>Download the Release Build</h3>
-      <p>Grab <code>opencord.js</code> and <code>VERSION</code> from the latest release. The release build carries the Opencord Discord identity, so you do not create an application.</p>
+      <p>Grab <code>opencord.js</code> from the latest release. The release build carries the Opencord Discord identity, so you do not create an application.</p>
     </div>
     <div class="step">
       <div class="step-number">2</div>
       <h3>Install the Plugin</h3>
-      <p>Copy the single-file plugin into your OpenCode plugins folder.</p>
+      <p>Run the installer. It writes the plugin into the detected OpenCode config and is safe to re-run.</p>
       <div class="code-wrap">
-        <pre><code class="cmd-line">Copy-Item opencord.js "$HOME\.config\opencode\plugins\opencord.js"</code></pre>
-        <button class="copy-btn" onclick="copyText(this, 'Copy-Item opencord.js "$HOME\\.config\\opencode\\plugins\\opencord.js"')">Copy</button>
+        <pre><code class="cmd-line">node opencord.js install</code></pre>
+        <button class="copy-btn" onclick="copyText(this, 'node opencord.js install')">Copy</button>
       </div>
-      <p style="font-size:0.85rem; margin-top:0.75rem;">On macOS/Linux: <code class="cmd-arg">cp opencord.js ~/.config/opencode/plugins/opencord.js</code></p>
+      <p style="font-size:0.85rem; margin-top:0.75rem;">Prefer manual? Copy <code>opencord.js</code> to <code>~/.config/opencode/plugins/opencord.js</code>.</p>
     </div>
     <div class="step">
       <div class="step-number">3</div>
@@ -500,7 +500,7 @@
     <div class="step">
       <div class="step-number">4</div>
       <h3>Verify</h3>
-      <p>Run <code>/opencord status</code>. Expect <code>identity: build-injected</code> and, once Discord answers, <code>handshake: ready</code>.</p>
+      <p>Run <code>/opencord status</code>. Expect <code>identity: build-injected</code>, a running local core, and, once Discord answers, <code>handshake: ready</code>.</p>
       <div class="code-wrap">
         <pre><code class="cmd-line">/opencord status</code></pre>
         <button class="copy-btn" onclick="copyText(this, '/opencord status')">Copy</button>
@@ -533,7 +533,7 @@
       </tr>
       <tr>
         <td><code class="cmd-col">/opencord status</code></td>
-        <td>Show each stage separately: host event, Discord endpoint, handshake, activity acknowledgement, and visibility.</td>
+        <td>Show each stage separately: core, adapters, sessions, Discord endpoint, handshake, activity acknowledgement, and visibility.</td>
         <td><code class="cmd-col">/opencord status</code></td>
       </tr>
       <tr>

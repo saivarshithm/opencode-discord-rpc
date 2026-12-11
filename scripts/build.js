@@ -26,15 +26,28 @@ if (!/^\d{17,20}$/.test(id)) {
   process.exit(1);
 }
 
+const VERSION_PLACEHOLDER = "__OPENCORD_VERSION__";
+const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const version = String(pkg.version || "").trim();
+if (!/^\d+\.\d+\.\d+/.test(version)) {
+  console.error("package.json must contain a semver version.");
+  process.exit(1);
+}
+
 const source = fs.readFileSync(sourcePath, "utf8");
 const occurrences = source.split(PLACEHOLDER).length - 1;
 if (occurrences !== 1) {
   console.error("Expected exactly one " + PLACEHOLDER + " marker in opencord.js, found " + occurrences + ".");
   process.exit(1);
 }
+const versionOccurrences = source.split(VERSION_PLACEHOLDER).length - 1;
+if (versionOccurrences !== 1) {
+  console.error("Expected exactly one " + VERSION_PLACEHOLDER + " marker in opencord.js, found " + versionOccurrences + ".");
+  process.exit(1);
+}
 
-const output = source.replace(PLACEHOLDER, id);
-if (output.includes(PLACEHOLDER)) {
+const output = source.replace(PLACEHOLDER, id).replace(VERSION_PLACEHOLDER, version);
+if (output.includes(PLACEHOLDER) || output.includes(VERSION_PLACEHOLDER)) {
   console.error("Placeholder still present after injection.");
   process.exit(1);
 }

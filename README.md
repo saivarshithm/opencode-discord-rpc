@@ -2,7 +2,26 @@
 
 Discord Rich Presence for AI coding tools — show your current session in your Discord profile.
 
-Single-file CommonJS plugin. No `npm install` needed.
+Single-file CommonJS plugin. No `npm install`, no Discord application, no Client ID entry in release builds.
+
+## How it works
+
+Opencord separates the host from the Discord connection:
+
+```
+OpenCode plugin (adapter)
+      │  allowlisted lifecycle events over a local endpoint
+      ▼
+one Opencord core  ── owns the only Discord IPC connection
+      │
+      ▼
+Discord desktop Rich Presence
+```
+
+- The first adapter promotes itself to the core owner inside its host process. Later adapters connect to it over a per-user named pipe (Windows) or unix socket (macOS/Linux). The core refuses to double-listen, so there is exactly one Discord IPC owner.
+- If the owner exits, another running adapter promotes itself and reconnects.
+- Sessions from several windows are arbitrated deterministically: waiting-for-input outranks a running tool, which outranks a working turn, which outranks idle; ties break by older session, then fixed host order, then session ID. Reordered, duplicate, or stale events cannot move a session backwards.
+- Only the session title, host label, and current tool name leave the adapter. Prompts, filenames, paths, tool arguments, and file contents are never sent.
 
 ## Install
 
@@ -10,20 +29,14 @@ Single-file CommonJS plugin. No `npm install` needed.
 
 Release builds carry the project-owned Discord identity, injected at build time. You do not create a Discord application and never enter an ID.
 
-1. Download `opencord.js` and `VERSION` from the latest release.
-2. Copy them into your OpenCode plugins folder:
-
-```powershell
-# Windows
-Copy-Item opencord.js "$HOME\.config\opencode\plugins\opencord.js"
-Copy-Item VERSION "$HOME\.config\opencode\plugins\VERSION"
-```
+1. Download `opencord.js` from the latest release.
+2. Install it into the detected OpenCode config:
 
 ```bash
-# macOS / Linux
-cp opencord.js ~/.config/opencode/plugins/opencord.js
-cp VERSION ~/.config/opencode/plugins/VERSION
+node opencord.js install
 ```
+
+The installer writes `opencord.js` into `~/.config/opencode/plugins/`, is idempotent, and reports every other host honestly as not supported yet. You can also copy the file there yourself.
 
 3. Run `/reload` in OpenCode.
 
@@ -46,7 +59,7 @@ No logo, bot, or Rich Presence toggle is needed. `/opencord setup` is an enginee
 
 ### Building a release
 
-The build step injects the project identity into the artifact while keeping it out of the open-source source tree:
+The build step injects the project identity and version into the artifact while keeping the ID out of the open-source source tree:
 
 ```bash
 OPENCORD_APP_ID=<application-id> npm run build   # writes dist/opencord.js + dist/VERSION
@@ -56,7 +69,7 @@ OPENCORD_APP_ID=<application-id> npm run build   # writes dist/opencord.js + dis
 $env:OPENCORD_APP_ID="<application-id>"; npm run build
 ```
 
-In CI, store it as the `OPENCORD_APP_ID` repository secret. Pushing a `v*` tag runs `.github/workflows/release.yml`, tests, builds, verifies the placeholder is gone, and attaches the artifacts to the release. Never commit the ID or `dist/`.
+In CI, store the ID as the `OPENCORD_APP_ID` repository secret. Pushing a `v*` tag runs `.github/workflows/release.yml`, tests, builds, verifies the placeholder is gone, and attaches the artifacts. Never commit the ID or `dist/`.
 
 ### Host branding (maintainer, once)
 
@@ -66,17 +79,32 @@ The unified app can show a different logo per host while keeping one application
 2. Upload a 512×512 PNG named `host_opencode` (the asset name is what `large_image` references)
 3. Add future hosts as `host_claude`, `host_gemini`, `host_codex`, `host_antigravity`
 
-Asset names are case-sensitive and can take a few minutes to become available. The plugin handles the gap automatically: if Discord rejects the image, it retries without it and reports `host image: disabled` instead of breaking presence. No new Discord application is needed for a new host — one app, many host images.
+Asset names are case-sensitive and can take a few minutes to become available. The core handles the gap automatically: if Discord rejects the image, it retries without it and reports `host image: disabled` instead of breaking presence. No new Discord application is needed for a new host — one app, many host images.
 
 ## Commands
+
+### In OpenCode
 
 | Command | Description |
 |---|---|
 | `/opencord setup <ClientID>` | Engineering override for source builds; ignored when a build identity exists |
-| `/opencord status` | Show identity source and each delivery stage: host event, endpoint, handshake, activity ack, visibility |
-| `/opencord enable` | Connect to Discord |
-| `/opencord disable` | Disconnect and clear presence |
+| `/opencord status` | Identity, core state, sessions, and each delivery stage |
+| `/opencord enable` | Reconnect and resume presence |
+| `/opencord disable` | Pause globally, clear presence, and disconnect this adapter |
 | `/opencord test` | Send a test activity and report Discord's nonce-matched acknowledgement (visibility is separate) |
+
+### Local CLI
+
+Run these with the same JavaScript runtime that runs the plugin, or with Node 18+:
+
+| Command | Description |
+|---|---|
+| `node opencord.js install` | Install the OpenCode plugin into detected config directories |
+| `node opencord.js repair` | Rewrite the plugin even if it already exists |
+| `node opencord.js uninstall` | Remove Opencord-owned plugin files and stop the local core |
+| `node opencord.js status` | Query the local core: adapters, sessions, endpoint, handshake, activity |
+| `node opencord.js stop` | Stop the local core and clear presence |
+| `node opencord.js doctor` | Install paths, core endpoint, log path, and next step |
 
 ## Status output
 
@@ -86,8 +114,10 @@ Asset names are case-sensitive and can take a few minutes to become available. T
 Opencord: ✅ identity ready
 identity: build-injected (ID: 123456789012345678)
 host image: enabled (host_opencode)
+local core: running (pid 4242, v3.0.0)
+adapters: 1
+sessions: 1 (selected: opencode/ses_abc)
 host event observed: session.tool.called @ 12:05:04 PM
-local core: running
 Discord endpoint: \\.\pipe\discord-ipc-0
 handshake: ready
 activity: acked @ 12:05:04 PM
@@ -96,8 +126,9 @@ visibility: unverified
 
 - **identity** — `build-injected` (release), `environment override` (`OPENCORD_CLIENT_ID`), or `local override` (source build `/opencord setup`).
 - **host image** — `enabled` when Discord accepts the host logo; `disabled` when the asset is missing or was rejected, with the text-only fallback active.
-- **host event observed** — the last OpenCode lifecycle event Opencord saw.
-- **local core** — the plugin process itself is running.
+- **local core** — the single process that owns Discord IPC, with its PID and version.
+- **adapters / sessions** — connected host runtimes and live sessions; the selected session is the one shown in Discord.
+- **host event observed** — the last lifecycle event any adapter sent.
 - **Discord endpoint** — the IPC pipe Discord is listening on.
 - **handshake** — `pending` until Discord sends `READY`; never inferred from a socket write.
 - **activity** — `pending`, `acked`, `rejected`, or `clearing`. `acked` means Discord echoed the nonce.
@@ -109,24 +140,26 @@ An acknowledgement is not proof of rendering. Only your own profile view is visi
 
 Discord shows the application name as the heading, the host logo as the large image, then these two lines:
 
-| OpenCode state | Discord shows |
+| Session state | Discord shows |
 |---|---|
-| No session | Idle — OpenCode |
-| Idle | Idle — OpenCode · <session title> |
+| Host open, no session | Idle — OpenCode |
+| Session idle | Idle — OpenCode · <session title> |
 | Executing | Working — OpenCode · <session title> |
 | Tool running | Using bash / Using edit / … — OpenCode · <session title> |
 | Waiting for input | Waiting for input — OpenCode · <session title> |
 
-The heading stays **Opencord** and the large image is the host logo (`host_opencode`), so each supported AI tool looks distinct while one application ID serves them all. Only the session title, host label, and current tool name are sent. Prompts, filenames, file paths, and file contents are never sent.
+The heading stays **Opencord** and the large image is the host logo (`host_opencode`), so each supported AI tool looks distinct while one application ID serves them all.
 
 ## Troubleshooting
 
 - **`identity: not configured` in a source build** — the source carries no identity. Run `/opencord setup <YourApplicationID>` or set `OPENCORD_CLIENT_ID`. Release builds should never show this.
-- **`/opencord status` shows `handshake: pending`** — Discord accepted the local connection but has not sent `READY`. This is common when several OpenCode windows/servers are open: each process opens its own Discord connection, and Discord can delay a new handshake while others are active. Close extra OpenCode windows; Opencord waits 20s and then retries. The single-owner daemon in the roadmap removes this contention.
+- **`local core: unreachable`** — the plugin could not connect to or start the core. Run `node opencord.js doctor`, check `~/.opencord/core.log`, then restart OpenCode.
+- **`handshake: pending`** — Discord accepted the local connection but has not sent `READY`. Make sure Discord desktop is running and signed in; the core retries with backoff. Multiple OpenCode windows no longer each open their own Discord connection, so the old handshake contention is gone.
 - **`activity: rejected`** — Discord returned an error; the message appears under `last rejection`. `/opencord test` reproduces it with a known payload.
 - **`host image: disabled` / no logo on your profile** — the `host_opencode` asset is missing or still propagating. Upload it under **Rich Presence → Art Assets** in the Discord app, wait a few minutes, then `/opencord enable`. Presence keeps working without the logo in the meantime.
-- **Discord stays closed / restarts** — Opencord reconnects automatically with exponential backoff.
+- **Discord stays closed / restarts** — the core reconnects automatically with exponential backoff.
 - **Activity not visible on your profile** — make sure Discord's **Activity Status** setting is enabled (User Settings → Activity Privacy).
+- **After uninstall, presence returns until restart** — a running host process still holds the adapter. Close or restart OpenCode after `node opencord.js uninstall`.
 
 ## Development
 
@@ -134,15 +167,15 @@ The heading stays **Opencord** and the large image is the host logo (`host_openc
 npm test
 ```
 
-The suite uses a fake Discord pipe and never touches the real Discord client. It covers handshake → `READY`, split/partial frames, nonce-correlated `SET_ACTIVITY` acks, rejected activities, clearing presence, the privacy allowlist, identity precedence, and release-build injection. `OPENCORD_IPC_PATH` can point the client at a specific pipe for harness testing.
+The suite uses a fake Discord pipe and never touches the real Discord client. It covers handshake → `READY`, split/partial frames, nonce-correlated `SET_ACTIVITY` acks, rejected activities, clearing presence, the privacy allowlist, identity precedence, release-build injection, deterministic arbitration, stale/reordered events, single-owner takeover, pause/resume, asset fallback, adapter lifecycle, and installer idempotence. `OPENCORD_IPC_PATH` points the client at a specific Discord pipe; `OPENCORD_CORE_ENDPOINT` points adapters at a specific core endpoint.
 
 ## Uninstall
 
-Remove `opencord.js` (and `VERSION`) from `~/.config/opencode/plugins/` and run `/reload`.
+```bash
+node opencord.js uninstall
+```
 
-## How it works
-
-Resolves one Discord identity — environment override → build-injected project identity → stored local override — connects to Discord's local IPC pipe, waits for Discord's `READY` dispatch, then sends `SET_ACTIVITY` frames and waits for the nonce-matched acknowledgement before reporting success. Only an allowlist of fields (`details`, `state`, `timestamps.start`, and optional asset keys) can reach Discord. Connection status reflects the real protocol state, not just an open socket. Automatically reconnects if Discord isn't running.
+This removes only Opencord-owned `opencord.js` files, stops the local core, and clears presence. Then restart OpenCode.
 
 ## License
 
