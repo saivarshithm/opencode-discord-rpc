@@ -20,6 +20,8 @@ const {
   candidatePipes,
   resolveClientId,
   isApplicationId,
+  HOST,
+  hostState,
   BUILD_CLIENT_ID,
 } = plugin.__test;
 
@@ -208,6 +210,27 @@ test("activity allowlist drops unknown and sensitive fields", () => {
 test("buildActivity emits only details, state, timestamps", () => {
   const built = buildActivity({ details: "Working", state: "Demo", start: 5, prompts: "nope", path: "nope" });
   assert.deepEqual(Object.keys(built).sort(), ["details", "state", "timestamps"]);
+});
+
+test("host branding puts the host in the state line and sends its image", () => {
+  assert.deepEqual(HOST, { id: "opencode", label: "OpenCode", asset: "host_opencode" });
+  assert.equal(hostState(), "OpenCode");
+  assert.equal(hostState("OpenCode"), "OpenCode");
+  assert.equal(hostState("auth refactor"), "OpenCode · auth refactor");
+
+  const activity = allowlistActivity(buildActivity({
+    details: "Working",
+    state: hostState("auth refactor"),
+    start: 5,
+    assets: { large_image: HOST.asset, large_text: HOST.label, secret_asset: "no" },
+  }));
+
+  assert.deepEqual(activity, {
+    details: "Working",
+    state: "OpenCode · auth refactor",
+    timestamps: { start: 5 },
+    assets: { large_image: "host_opencode", large_text: "OpenCode" },
+  });
 });
 
 test("OPENCORD_IPC_PATH overrides endpoint discovery", () => {

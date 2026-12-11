@@ -54,6 +54,17 @@
     return { id: null, source: "none" };
   }
 
+  // Host branding for the unified Opencord app. The Discord application name
+  // stays "Opencord"; each host supplies its own large image (uploaded to the
+  // app as an asset) and a label shown in the state line. Adding a host later
+  // means adding an entry here and uploading its asset — no new application.
+  var HOST = { id: "opencode", label: "OpenCode", asset: "host_opencode" };
+
+  function hostState(title) {
+    if (!title || title === HOST.label) return HOST.label;
+    return HOST.label + " · " + title;
+  }
+
   // ┌─────────────────────────────────────────────────────────────────────┐
   // │ Discord IPC client                                                  │
   // └─────────────────────────────────────────────────────────────────────┘
@@ -637,16 +648,52 @@
     // State tracking. Privacy: only the session title and the current tool
     // name are ever sent to Discord — never prompts, filenames, or paths.
     var activeSessionID = null;
-    var activeSessionTitle = "OpenCode";
+    var activeSessionTitle = HOST.label;
     var isWorking = false;
     var currentTool = null;
     var waitingForInput = false;
     var lastActivityKey = null;
     var lastHostEvent = null;
+    // Turns off automatically if Discord rejects the host image, so presence
+    // still works before the asset is uploaded to the application.
+    var hostAssetsAvailable = true;
+
+    function hostAssets() {
+      if (!hostAssetsAvailable) return null;
+      return { large_image: HOST.asset, large_text: HOST.label };
+    }
+
+    function withoutAssets(activity) {
+      var copy = {};
+      for (var key in activity) {
+        if (key !== "assets") copy[key] = activity[key];
+      }
+      return copy;
+    }
+
+    // Send an activity; if Discord rejects it and the only extra is the host
+    // image, retry without assets and remember that the asset is missing.
+    function sendWithAssetFallback(activity) {
+      return rpc.setActivity(activity).then(function () {
+        return { fellBack: false };
+      }).catch(function (err) {
+        if (!activity.assets || !/invalid|asset|image/i.test(err.message)) throw err;
+        hostAssetsAvailable = false;
+        lastActivityKey = JSON.stringify(withoutAssets(activity));
+        return rpc.setActivity(withoutAssets(activity)).then(function () {
+          console.warn(
+            "[opencord v" + PLUGIN_VERSION + "] Host image '" + HOST.asset +
+            "' is not available; showing text-only presence. Upload it under " +
+            "Rich Presence → Art Assets to enable the logo."
+          );
+          return { fellBack: true };
+        });
+      });
+    }
 
     function clearActivityState() {
       activeSessionID = null;
-      activeSessionTitle = "OpenCode";
+      activeSessionTitle = HOST.label;
       isWorking = false;
       currentTool = null;
       waitingForInput = false;
@@ -675,18 +722,18 @@
 
     function activityForState() {
       if (!activeSessionID) {
-        return buildActivity({ details: "Idle", state: "OpenCode", start: activityStartTime });
+        return buildActivity({ details: "Idle", state: HOST.label, start: activityStartTime, assets: hostAssets() });
       }
       if (waitingForInput) {
-        return buildActivity({ details: "Waiting for input", state: activeSessionTitle, start: activityStartTime });
+        return buildActivity({ details: "Waiting for input", state: hostState(activeSessionTitle), start: activityStartTime, assets: hostAssets() });
       }
       if (currentTool) {
-        return buildActivity({ details: "Using " + toolLabel(currentTool), state: activeSessionTitle, start: activityStartTime });
+        return buildActivity({ details: "Using " + toolLabel(currentTool), state: hostState(activeSessionTitle), start: activityStartTime, assets: hostAssets() });
       }
       if (isWorking) {
-        return buildActivity({ details: "Working", state: activeSessionTitle, start: activityStartTime });
+        return buildActivity({ details: "Working", state: hostState(activeSessionTitle), start: activityStartTime, assets: hostAssets() });
       }
-      return buildActivity({ details: "Idle", state: activeSessionTitle, start: activityStartTime });
+      return buildActivity({ details: "Idle", state: hostState(activeSessionTitle), start: activityStartTime, assets: hostAssets() });
     }
 
     function refreshActivity(force) {
@@ -698,7 +745,7 @@
       var key = JSON.stringify(activity);
       if (!force && key === lastActivityKey) return;
       lastActivityKey = key;
-      rpc.setActivity(activity).catch(function (err) {
+      sendWithAssetFallback(activity).catch(function (err) {
         if (lastActivityKey === key) lastActivityKey = null;
         console.warn("[opencord v" + PLUGIN_VERSION + "] Activity not applied: " + err.message);
       });
@@ -726,7 +773,7 @@
         case "session.created":
           if (data.parentID) return;
           activeSessionID = data.sessionID;
-          activeSessionTitle = data.title || "OpenCode";
+          activeSessionTitle = data.title || HOST.label;
           isWorking = false;
           currentTool = null;
           waitingForInput = false;
@@ -887,7 +934,10 @@
                 ? rpc.describe()
                 : "host event observed: " + hostMsg + "\nlocal core: running\nDiscord endpoint: not searched\nhandshake: not started\nactivity: none\nvisibility: unverified";
               var hint = configured ? "" : "\nRelease builds include the identity; source builds: /opencord setup <ClientID>.";
-              await reply("Opencord: " + configuredMsg + "\nidentity: " + identityMsg + "\n" + report + hint);
+              var imageMsg = hostAssetsAvailable
+                ? "enabled (" + HOST.asset + ")"
+                : "disabled — upload asset '" + HOST.asset + "' to the Discord app";
+              await reply("Opencord: " + configuredMsg + "\nidentity: " + identityMsg + "\nhost image: " + imageMsg + "\n" + report + hint);
               return;
             }
 
@@ -923,13 +973,20 @@
               }
               var testActivity = buildActivity({
                 details: "Testing Opencord",
-                state: "Discord Rich Presence test",
+                state: hostState("Discord Rich Presence test"),
                 start: Date.now(),
+                assets: hostAssets(),
               });
               try {
-                await rpc.setActivity(testActivity);
-                await reply("✅ Discord acknowledged the test activity (nonce-matched).\n" +
-                  "Visibility: unverified — check your profile. An acknowledgement is not proof of rendering.");
+                var result = await sendWithAssetFallback(testActivity);
+                if (result.fellBack) {
+                  await reply("✅ Discord acknowledged the test activity without the host image.\n" +
+                    "Upload asset '" + HOST.asset + "' under Rich Presence → Art Assets to enable the logo.\n" +
+                    "Visibility: unverified — check your profile.");
+                } else {
+                  await reply("✅ Discord acknowledged the test activity with the " + HOST.label + " image (nonce-matched).\n" +
+                    "Visibility: unverified — check your profile. An acknowledgement is not proof of rendering.");
+                }
               } catch (err) {
                 await reply("❌ Discord did not acknowledge the test activity: " + err.message +
                   "\nTry restarting Discord, then /opencord enable.");
@@ -976,6 +1033,8 @@
     candidatePipes: candidatePipes,
     resolveClientId: resolveClientId,
     isApplicationId: isApplicationId,
+    HOST: HOST,
+    hostState: hostState,
     BUILD_CLIENT_ID: BUILD_CLIENT_ID,
     PLUGIN_VERSION: PLUGIN_VERSION,
   };

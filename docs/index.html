@@ -558,38 +558,38 @@
 <section id="states">
   <div class="section-head">
     <h2>Presence <span>States</span></h2>
-    <p>What your friends see on your Discord profile.</p>
+    <p>What your friends see on your Discord profile. The heading is always <strong>Opencord</strong>; the large image is the active host's logo.</p>
   </div>
   <div class="states-grid">
     <div class="state-card">
       <div class="name">No Session</div>
-      <div class="discord-shows">OpenCode</div>
+      <div class="discord-shows">Idle — OpenCode</div>
       <p>You're on the OpenCode home screen.</p>
     </div>
     <div class="state-card">
       <div class="name">Idling</div>
-      <div class="discord-shows">Idling in OpenCode</div>
+      <div class="discord-shows">Idle — OpenCode · &lt;title&gt;</div>
       <p>Session open, nothing running.</p>
     </div>
     <div class="state-card">
       <div class="name">Working</div>
-      <div class="discord-shows">Working in OpenCode</div>
+      <div class="discord-shows">Working — OpenCode · &lt;title&gt;</div>
       <p>A task or command is executing.</p>
     </div>
     <div class="state-card">
       <div class="name">Using a Tool</div>
-      <div class="discord-shows">Using bash</div>
+      <div class="discord-shows">Using bash — OpenCode · &lt;title&gt;</div>
       <p>A tool call is in progress (read, write, edit, grep…).</p>
     </div>
     <div class="state-card">
       <div class="name">Waiting for Input</div>
-      <div class="discord-shows">Waiting for input</div>
+      <div class="discord-shows">Waiting for input — OpenCode · &lt;title&gt;</div>
       <p>OpenCode is asking for permission or a form answer.</p>
     </div>
     <div class="state-card">
-      <div class="name">Session Title</div>
-      <div class="discord-shows">My Project · OpenCode</div>
-      <p>Your session title shows as the activity state.</p>
+      <div class="name">Host Logo</div>
+      <div class="discord-shows">OpenCode mark</div>
+      <p>Each AI host gets its own image while one Opencord app serves them all.</p>
     </div>
   </div>
 </section>
@@ -614,6 +614,10 @@
   <div class="faq-item">
     <div class="faq-q">How does Opencord work without asking for a Discord app? <span class="toggle">▾</span></div>
     <div class="faq-a">The release build carries one project-owned application identity, injected at build time. The open-source source tree contains only a placeholder, so no credential is committed. Public distribution of the shared identity is pending Discord's written confirmation; source builds can use their own test app for engineering.</div>
+  </div>
+  <div class="faq-item">
+    <div class="faq-q">Will each AI tool have its own logo? <span class="toggle">▾</span></div>
+    <div class="faq-a">Yes. One Opencord app serves every host, and each host supplies its own large image (for example <code>host_opencode</code>) plus its name in the status line. The heading stays Opencord, so the presence is clearly attributed, while the card looks host-specific. Adding a host later needs only a new image asset, not a new Discord application.</div>
   </div>
   <div class="faq-item">
     <div class="faq-q">Is any data sent to a server? <span class="toggle">▾</span></div>

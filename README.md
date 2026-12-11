@@ -58,6 +58,16 @@ $env:OPENCORD_APP_ID="<application-id>"; npm run build
 
 In CI, store it as the `OPENCORD_APP_ID` repository secret. Pushing a `v*` tag runs `.github/workflows/release.yml`, tests, builds, verifies the placeholder is gone, and attaches the artifacts to the release. Never commit the ID or `dist/`.
 
+### Host branding (maintainer, once)
+
+The unified app can show a different logo per host while keeping one application ID. Upload each host image to the app:
+
+1. Open the Opencord application → **Rich Presence** → **Art Assets**
+2. Upload a 512×512 PNG named `host_opencode` (the asset name is what `large_image` references)
+3. Add future hosts as `host_claude`, `host_gemini`, `host_codex`, `host_antigravity`
+
+Asset names are case-sensitive and can take a few minutes to become available. The plugin handles the gap automatically: if Discord rejects the image, it retries without it and reports `host image: disabled` instead of breaking presence. No new Discord application is needed for a new host — one app, many host images.
+
 ## Commands
 
 | Command | Description |
@@ -75,6 +85,7 @@ In CI, store it as the `OPENCORD_APP_ID` repository secret. Pushing a `v*` tag r
 ```
 Opencord: ✅ identity ready
 identity: build-injected (ID: 123456789012345678)
+host image: enabled (host_opencode)
 host event observed: session.tool.called @ 12:05:04 PM
 local core: running
 Discord endpoint: \\.\pipe\discord-ipc-0
@@ -84,6 +95,7 @@ visibility: unverified
 ```
 
 - **identity** — `build-injected` (release), `environment override` (`OPENCORD_CLIENT_ID`), or `local override` (source build `/opencord setup`).
+- **host image** — `enabled` when Discord accepts the host logo; `disabled` when the asset is missing or was rejected, with the text-only fallback active.
 - **host event observed** — the last OpenCode lifecycle event Opencord saw.
 - **local core** — the plugin process itself is running.
 - **Discord endpoint** — the IPC pipe Discord is listening on.
@@ -95,23 +107,24 @@ An acknowledgement is not proof of rendering. Only your own profile view is visi
 
 ## Presence states
 
-Discord shows the application name as the heading, then these two lines:
+Discord shows the application name as the heading, the host logo as the large image, then these two lines:
 
 | OpenCode state | Discord shows |
 |---|---|
 | No session | Idle — OpenCode |
-| Idle | Idle — <session title> |
-| Executing | Working — <session title> |
-| Tool running | Using bash / Using edit / … — <session title> |
-| Waiting for input | Waiting for input — <session title> |
+| Idle | Idle — OpenCode · <session title> |
+| Executing | Working — OpenCode · <session title> |
+| Tool running | Using bash / Using edit / … — OpenCode · <session title> |
+| Waiting for input | Waiting for input — OpenCode · <session title> |
 
-Only the session title and current tool name are sent. Prompts, filenames, file paths, and file contents are never sent.
+The heading stays **Opencord** and the large image is the host logo (`host_opencode`), so each supported AI tool looks distinct while one application ID serves them all. Only the session title, host label, and current tool name are sent. Prompts, filenames, file paths, and file contents are never sent.
 
 ## Troubleshooting
 
 - **`identity: not configured` in a source build** — the source carries no identity. Run `/opencord setup <YourApplicationID>` or set `OPENCORD_CLIENT_ID`. Release builds should never show this.
 - **`/opencord status` shows `handshake: pending`** — Discord accepted the local connection but has not sent `READY`. This is common when several OpenCode windows/servers are open: each process opens its own Discord connection, and Discord can delay a new handshake while others are active. Close extra OpenCode windows; Opencord waits 20s and then retries. The single-owner daemon in the roadmap removes this contention.
 - **`activity: rejected`** — Discord returned an error; the message appears under `last rejection`. `/opencord test` reproduces it with a known payload.
+- **`host image: disabled` / no logo on your profile** — the `host_opencode` asset is missing or still propagating. Upload it under **Rich Presence → Art Assets** in the Discord app, wait a few minutes, then `/opencord enable`. Presence keeps working without the logo in the meantime.
 - **Discord stays closed / restarts** — Opencord reconnects automatically with exponential backoff.
 - **Activity not visible on your profile** — make sure Discord's **Activity Status** setting is enabled (User Settings → Activity Privacy).
 
