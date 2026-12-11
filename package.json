@@ -1,7 +1,7 @@
 {
   "name": "opencord",
   "version": "3.0.1",
-  "description": "Discord Rich Presence for OpenCode — show your current session in your Discord profile.",
+  "description": "Discord Rich Presence for AI coding tools — show your current session in your Discord profile.",
   "type": "commonjs",
   "main": "opencord.js",
   "files": [

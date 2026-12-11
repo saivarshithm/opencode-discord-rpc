@@ -30,6 +30,7 @@
   const net = require("net");
   const path = require("path");
   const crypto = require("crypto");
+  const childProcess = require("child_process");
 
   // Injected by scripts/build.js (release) or by the installer. The source tree
   // intentionally contains no Application ID: `npm run build` injects the
@@ -129,7 +130,9 @@
     var s = value.trim();
     if (!s) return null;
     if (s.length > 64) s = s.slice(0, 64);
-    if (!/^[A-Za-z0-9_.:/-]+$/.test(s)) return null;
+    // Host tool identifiers are names, not paths. Reject separators that can
+    // make an arbitrary tool label carry a filesystem location.
+    if (!/^[A-Za-z0-9_.-]+$/.test(s)) return null;
     return s;
   }
 
@@ -237,7 +240,8 @@
     if (!msg || typeof msg !== "object") return { ok: false, error: "invalid event" };
     if (!hostFor(msg.host)) return { ok: false, error: "unknown host" };
     if (EVENT_KINDS.indexOf(msg.event) === -1) return { ok: false, error: "unknown event" };
-    if (typeof msg.sessionId !== "string" || !msg.sessionId || msg.sessionId.length > 200) {
+    if (typeof msg.sessionId !== "string" || !msg.sessionId || msg.sessionId.length > 200 ||
+        /[\\/\r\n]/.test(msg.sessionId)) {
       return { ok: false, error: "invalid sessionId" };
     }
     var value = {
@@ -861,6 +865,8 @@
     this.ownsEndpoint = false;
     this.timers = new Set();
     this.idleSince = Date.now();
+    this.hookMode = false;
+    this.idleShutdownTimer = null;
     this.logFile = options.logFile || null;
   }
 
@@ -978,12 +984,18 @@
 
   OpencordCore.prototype.handleSocket = function (socket) {
     var self = this;
+    if (this.idleShutdownTimer) {
+      clearTimeout(this.idleShutdownTimer);
+      this.timers.delete(this.idleShutdownTimer);
+      this.idleShutdownTimer = null;
+    }
     var conn = {
       id: this.nextConnectionId++,
       socket: socket,
       host: null,
       pid: null,
       version: null,
+      ephemeral: false,
       buffer: "",
     };
     this.connections.set(conn.id, conn);
@@ -1023,16 +1035,44 @@
     }
   };
 
+  OpencordCore.prototype.scheduleIdleShutdown = function () {
+    if (!this.hookMode || this.stopping || this.connections.size || this.sessions.size || this.idleShutdownTimer) return;
+    var self = this;
+    this.idleShutdownTimer = this.setTimer(function () {
+      self.idleShutdownTimer = null;
+      if (!self.connections.size && !self.sessions.size) self.stop().catch(function () {});
+    }, 2 * 60 * 1000);
+  };
+
   OpencordCore.prototype.dropConnection = function (conn) {
     if (!this.connections.has(conn.id)) return;
     this.connections.delete(conn.id);
     var self = this;
     Array.from(this.sessions.values()).forEach(function (session) {
-      if (session.conn === conn) self.sessions.delete(session.key);
+      if (session.conn !== conn) return;
+      if (conn.ephemeral) {
+        // Hook invocations are short-lived processes. Keep their session state
+        // between invocations; SessionEnd removes it, while this bounded expiry
+        // is a safety net for hosts that terminate without a lifecycle event.
+        session.conn = null;
+        var key = session.key;
+        var lastEventAt = session.lastEventAt;
+        self.setTimer(function () {
+          var current = self.sessions.get(key);
+          if (current && current.conn === null && current.lastEventAt === lastEventAt) {
+            self.sessions.delete(key);
+            self.reconcile();
+            self.scheduleIdleShutdown();
+          }
+        }, 4 * 60 * 60 * 1000);
+      } else {
+        self.sessions.delete(session.key);
+      }
     });
     try { conn.socket.destroy(); } catch {}
     if (!this.connections.size) this.idleSince = Date.now();
     this.reconcile();
+    this.scheduleIdleShutdown();
   };
 
   OpencordCore.prototype.handleMessage = function (conn, msg) {
@@ -1045,6 +1085,8 @@
 
     if (type === "hello") {
       if (hostFor(msg.host)) conn.host = msg.host;
+      conn.ephemeral = msg.ephemeral === true;
+      if (conn.ephemeral) this.hookMode = true;
       if (Number.isFinite(msg.pid)) conn.pid = msg.pid;
       if (typeof msg.version === "string") conn.version = msg.version.slice(0, 32);
       if (!this.clientId && isApplicationId(msg.clientId)) {
@@ -1059,6 +1101,20 @@
         clientId: this.clientId || null,
       });
       this.reconcile(true);
+      return;
+    }
+
+    if (type === "host.clear") {
+      if (!hostFor(msg.host)) {
+        this.sendTo(conn, { v: PROTOCOL_VERSION, type: "error", message: "unknown host", nonce: msg.nonce || null });
+        return;
+      }
+      var clearedHost = msg.host;
+      Array.from(this.sessions.values()).forEach(function (session) {
+        if (session.host === clearedHost) this.sessions.delete(session.key);
+      }, this);
+      this.reconcile();
+      this.sendTo(conn, { v: PROTOCOL_VERSION, type: "host.clear", ok: true, host: clearedHost, nonce: msg.nonce || null });
       return;
     }
 
@@ -1093,10 +1149,13 @@
         seq: msg.seq,
       });
       if (!event.ok) {
-        this.sendTo(conn, { v: PROTOCOL_VERSION, type: "error", message: event.error });
+        this.sendTo(conn, { v: PROTOCOL_VERSION, type: "error", message: event.error, nonce: msg.nonce || null });
         return;
       }
       this.applyEvent(conn, event.value);
+      if (msg.nonce) {
+        this.sendTo(conn, { v: PROTOCOL_VERSION, type: "event", ok: true, nonce: msg.nonce });
+      }
       return;
     }
 
@@ -1332,7 +1391,7 @@
     if (!rpc || !rpc.handshaked) return;
 
     var activity = null;
-    if (!this.paused && this.connections.size) {
+    if (!this.paused && (this.connections.size || this.sessions.size)) {
       if (this.testUntil > Date.now() && this.testActivity) {
         activity = this.testActivity;
       } else {
@@ -2207,6 +2266,345 @@
   // │ CLI and installer                                                   │
   // └─────────────────────────────────────────────────────────────────────┘
 
+  var HOOK_EVENTS = {
+    claude: {
+      SessionStart: "session.start",
+      SessionEnd: "session.end",
+      UserPromptSubmit: "session.working",
+      PreToolUse: "session.tool",
+      PostToolUse: "session.tool.end",
+      PermissionRequest: "session.waiting",
+      Stop: "session.idle",
+      Notification: "session.waiting",
+    },
+    codex: {
+      SessionStart: "session.start",
+      SessionEnd: "session.end",
+      UserPromptSubmit: "session.working",
+      PreToolUse: "session.tool",
+      PostToolUse: "session.tool.end",
+      PermissionRequest: "session.waiting",
+      Stop: "session.idle",
+      Interrupt: "session.idle",
+    },
+    gemini: {
+      SessionStart: "session.start",
+      SessionEnd: "session.end",
+      BeforeAgent: "session.working",
+      BeforeTool: "session.tool",
+      AfterTool: "session.tool.end",
+      AfterAgent: "session.idle",
+    },
+    antigravity: {
+      SessionStart: "session.start",
+      PreInvocation: "session.working",
+      PreToolUse: "session.tool",
+      PostToolUse: "session.tool.end",
+      Stop: "session.idle",
+    },
+  };
+
+  function userHome() {
+    return process.env.OPENCORD_HOME || os.homedir();
+  }
+
+  function hookSessionId(host, payload) {
+    var id = payload.session_id || payload.sessionId || payload.conversationId ||
+      (host === "gemini" ? process.env.GEMINI_SESSION_ID : null);
+    if (typeof id !== "string") return null;
+    id = id.trim();
+    return id && id.length <= 200 ? id : null;
+  }
+
+  // Deliberately only reads event name, session identity, and tool name. Prompt,
+  // transcript, cwd, workspace, tool arguments/results, and file paths are never
+  // copied into a normalized event.
+  function normalizeHookEvent(host, payload) {
+    if (!hostFor(host) || host === "opencode" || !payload || typeof payload !== "object") return null;
+    var eventName = payload.hook_event_name || payload.hookEventName || payload.event;
+    if (typeof eventName !== "string") return null;
+    var kind = HOOK_EVENTS[host] && HOOK_EVENTS[host][eventName];
+    if (!kind) return null;
+    if (host === "claude" && eventName === "Notification" &&
+        payload.notification_type !== "permission_prompt") return null;
+    var sessionId = hookSessionId(host, payload);
+    if (!sessionId) return null;
+    var result = { host: host, kind: kind, sessionId: sessionId };
+    var tool = null;
+    if (host === "claude" || host === "codex") tool = payload.tool_name;
+    else if (payload.toolCall && typeof payload.toolCall === "object") tool = payload.toolCall.name;
+    else tool = payload.tool_name || payload.toolName;
+    if (kind === "session.tool") {
+      var safeTool = sanitizeTool(tool);
+      if (safeTool) result.tool = safeTool;
+    }
+    return result;
+  }
+
+  function hookOutput(host, eventName) {
+    if (host === "antigravity" && (eventName === "PreToolUse" || eventName === "Stop")) {
+      return JSON.stringify({ decision: "allow" });
+    }
+    if (host === "antigravity" || host === "gemini" || host === "codex") return "{}";
+    return "";
+  }
+
+  function hookCommand(host) {
+    function quote(value) { return '"' + String(value).replace(/"/g, '\\"') + '"'; }
+    var runtime = process.execPath;
+    var script = path.join(userHome(), ".opencord", "opencord.js");
+    return quote(runtime) + " " + quote(script) + " hook " + host;
+  }
+
+  function hookConfigPath(host) {
+    var home = userHome();
+    if (host === "claude") return path.join(home, ".claude", "settings.json");
+    if (host === "codex") return path.join(process.env.CODEX_HOME || path.join(home, ".codex"), "hooks.json");
+    if (host === "gemini") return path.join(home, ".gemini", "settings.json");
+    if (host === "antigravity") return path.join(home, ".gemini", "config", "hooks.json");
+    return null;
+  }
+
+  function readJsonObject(file) {
+    if (!fs.existsSync(file)) return {};
+    var value = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("expected a JSON object in " + file);
+    }
+    return value;
+  }
+
+  function writeJsonAtomic(file, value) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    var temp = file + ".opencord-" + process.pid + ".tmp";
+    var mode = 0o600;
+    try { if (fs.existsSync(file)) mode = fs.statSync(file).mode & 0o777; } catch {}
+    fs.writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { mode: mode });
+    try { fs.renameSync(temp, file); } catch (err) {
+      try { fs.unlinkSync(temp); } catch {}
+      throw err;
+    }
+  }
+
+  function commandIsOurs(value, host) {
+    return !!(value && typeof value.command === "string" &&
+      value.command.indexOf(" hook " + host) !== -1 && value.command.indexOf("opencord.js") !== -1);
+  }
+
+  function mergeHookConfig(host, operation) {
+    var file = hookConfigPath(host);
+    var config = readJsonObject(file);
+    var original = JSON.stringify(config);
+    var events = HOOK_EVENTS[host];
+    var command = hookCommand(host);
+    var changed = false;
+
+    if (host === "antigravity") {
+      if (config.opencord !== undefined && (!config.opencord || typeof config.opencord !== "object" || Array.isArray(config.opencord))) {
+        throw new Error("existing opencord hook entry is not an object");
+      }
+      if (operation === "remove") {
+        if (Object.prototype.hasOwnProperty.call(config, "opencord")) {
+          delete config.opencord;
+          changed = true;
+        }
+      } else {
+        var block = config.opencord && typeof config.opencord === "object" ? config.opencord : {};
+        block.enabled = operation !== "disable";
+        Object.keys(events).forEach(function (name) {
+          var hook = { type: "command", command: command, timeout: 3 };
+          if (name === "PreToolUse" || name === "PostToolUse") {
+            block[name] = [{ matcher: "*", hooks: [hook] }];
+          } else {
+            block[name] = [hook];
+          }
+        });
+        config.opencord = block;
+        changed = true;
+      }
+    } else {
+      if (config.hooks !== undefined && (!config.hooks || typeof config.hooks !== "object" || Array.isArray(config.hooks))) {
+        if (operation === "remove") return { changed: false, file: file };
+        throw new Error("hooks setting is not an object");
+      }
+      if (!config.hooks) config.hooks = {};
+      Object.keys(events).forEach(function (name) {
+        if (config.hooks[name] !== undefined && !Array.isArray(config.hooks[name])) {
+          throw new Error("hooks." + name + " is not an array");
+        }
+        var groups = Array.isArray(config.hooks[name]) ? config.hooks[name] : [];
+        var next = [];
+        var found = false;
+        groups.forEach(function (group) {
+          if (!group || !Array.isArray(group.hooks)) { next.push(group); return; }
+          var nested = [];
+          group.hooks.forEach(function (entry) {
+            if (commandIsOurs(entry, host) || (host === "gemini" && entry && entry.name === "opencord")) {
+              if (operation === "remove") { changed = true; return; }
+              if (!found) {
+                var replacement = host === "gemini"
+                  ? { name: "opencord", type: "command", command: command, timeout: 5000 }
+                  : { type: "command", command: command, timeout: 3 };
+                nested.push(replacement);
+                found = true;
+                changed = true;
+              }
+              return;
+            }
+            nested.push(entry);
+          });
+          if (nested.length || group.hooks.length === 0) {
+            var copy = Object.assign({}, group, { hooks: nested });
+            next.push(copy);
+          } else changed = true;
+        });
+        if (operation !== "remove" && !found) {
+          var handler = host === "gemini"
+            ? { name: "opencord", type: "command", command: command, timeout: 5000 }
+            : { type: "command", command: command, timeout: 3 };
+          next.push({ hooks: [handler] });
+          changed = true;
+        }
+        if (next.length) config.hooks[name] = next;
+        else delete config.hooks[name];
+      });
+      if (operation === "remove" && Object.keys(config.hooks).length === 0) delete config.hooks;
+    }
+
+    changed = JSON.stringify(config) !== original;
+    if (changed) writeJsonAtomic(file, config);
+    return { changed: changed, file: file };
+  }
+
+  function hasHookDefinition(value, host) {
+    if (Array.isArray(value)) return value.some(function (item) { return hasHookDefinition(item, host); });
+    if (!value || typeof value !== "object") return false;
+    if (commandIsOurs(value, host) || (host === "gemini" && value.name === "opencord")) return true;
+    return Object.keys(value).some(function (key) { return hasHookDefinition(value[key], host); });
+  }
+
+  function isHookInstalled(host) {
+    try {
+      var config = readJsonObject(hookConfigPath(host));
+      return host === "antigravity"
+        ? !!config.opencord
+        : hasHookDefinition(config.hooks, host);
+    } catch { return false; }
+  }
+
+  function detectedHookHosts() {
+    var home = userHome();
+    var hosts = [];
+    if (fs.existsSync(path.join(home, ".claude"))) hosts.push("claude");
+    if (fs.existsSync(process.env.CODEX_HOME || path.join(home, ".codex"))) hosts.push("codex");
+    if (fs.existsSync(path.join(home, ".gemini", "settings.json"))) hosts.push("gemini");
+    if (fs.existsSync(path.join(home, ".antigravity")) || fs.existsSync(path.join(home, ".gemini", "antigravity"))) {
+      hosts.push("antigravity");
+    }
+    return hosts;
+  }
+
+  function disabledHostsPath() {
+    return path.join(userHome(), ".opencord", "disabled-hosts.json");
+  }
+
+  function isHostDisabled(host) {
+    try {
+      var values = JSON.parse(fs.readFileSync(disabledHostsPath(), "utf8"));
+      return Array.isArray(values) && values.indexOf(host) !== -1;
+    } catch { return false; }
+  }
+
+  function setHostDisabled(host, disabled) {
+    var file = disabledHostsPath();
+    var values = [];
+    try { values = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+    if (!Array.isArray(values)) values = [];
+    values = values.filter(function (value) { return value !== host; });
+    if (disabled) values.push(host);
+    if (values.length) writeJsonAtomic(file, values);
+    else if (fs.existsSync(file)) fs.unlinkSync(file);
+  }
+
+  async function sendHookEvent(event) {
+    var endpoint = coreEndpoint();
+    var status = await probeCore(endpoint, 300);
+    if (!status) {
+      var child = childProcess.spawn(process.execPath, [__filename, "--core"], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.unref();
+      for (var attempt = 0; attempt < 20 && !status; attempt++) {
+        await new Promise(function (resolve) { setTimeout(resolve, 50); });
+        status = await probeCore(endpoint, 300);
+      }
+    }
+    if (!status) return false;
+
+    return new Promise(function (resolve) {
+      var settled = false;
+      var buffer = "";
+      var nonce = "hook-" + process.pid + "-" + Date.now() + "-" + crypto.randomBytes(4).toString("hex");
+      var socket = net.createConnection(endpoint);
+      var timer = setTimeout(function () { finish(false); }, 1800);
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { socket.destroy(); } catch {}
+        resolve(ok);
+      }
+      socket.on("data", function (chunk) {
+        buffer += chunk.toString("utf8");
+        var newline;
+        while ((newline = buffer.indexOf("\n")) !== -1) {
+          var line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          var reply;
+          try { reply = JSON.parse(line); } catch { continue; }
+          if (reply.nonce === nonce && reply.type === "event") finish(reply.ok === true);
+          else if (reply.nonce === nonce && reply.type === "error") finish(false);
+        }
+      });
+      socket.once("connect", function () {
+        socket.write(JSON.stringify({
+          v: PROTOCOL_VERSION,
+          type: "hello",
+          host: event.host,
+          pid: process.pid,
+          version: PLUGIN_VERSION,
+          ephemeral: true,
+        }) + "\n");
+        socket.write(JSON.stringify({
+          v: PROTOCOL_VERSION,
+          type: "event",
+          nonce: nonce,
+          event: event.kind,
+          sessionId: event.sessionId,
+          tool: event.tool,
+          at: Date.now(),
+          seq: Date.now() * 1000 + Math.floor(Math.random() * 1000),
+        }) + "\n");
+      });
+      socket.once("error", function () { finish(false); });
+    });
+  }
+
+  async function runHook(host, inputText) {
+    var eventName = null;
+    var payload;
+    try { payload = JSON.parse(inputText || "{}"); } catch { return hookOutput(host, null); }
+    eventName = payload && (payload.hook_event_name || payload.hookEventName || payload.event);
+    var output = hookOutput(host, eventName);
+    if (!HOOK_EVENTS[host] || isHostDisabled(host)) return output;
+    var event = normalizeHookEvent(host, payload);
+    if (!event) return output;
+    try { await sendHookEvent(event); } catch {}
+    return output;
+  }
+
   function detectOpenCodeConfigDirs() {
     var home = os.homedir();
     var candidates = [];
@@ -2242,12 +2640,76 @@
     return source.replace(/var PLUGIN_VERSION = "[^"]*";/, 'var PLUGIN_VERSION = "' + version + '";');
   }
 
+  function codexHooksPolicy() {
+    var file = path.join(process.env.CODEX_HOME || path.join(userHome(), ".codex"), "config.toml");
+    if (!fs.existsSync(file)) return null;
+    var source = fs.readFileSync(file, "utf8");
+    var section = "";
+    var featuresDisabled = false;
+    var managedOnly = false;
+    source.split(/\r?\n/).forEach(function (line) {
+      var header = line.match(/^\s*\[([^\]]+)\]\s*$/);
+      if (header) { section = header[1].trim(); return; }
+      if (/^\s*hooks\s*=\s*false\s*(?:#.*)?$/i.test(line) && section === "features") featuresDisabled = true;
+      if (/^\s*allow_managed_hooks_only\s*=\s*true\s*(?:#.*)?$/i.test(line) && section === "") managedOnly = true;
+    });
+    if (featuresDisabled) return "Codex hooks disabled by config policy";
+    if (managedOnly) return "Codex is restricted to managed hooks; user hooks will not run";
+    return null;
+  }
+
+  function installHookAdapters(operation) {
+    var rows = [];
+    detectedHookHosts().forEach(function (host) {
+      var label = hostFor(host).label;
+      try {
+        var policy = host === "codex" && operation !== "remove" ? codexHooksPolicy() : null;
+        if (policy) {
+          rows.push({ host: label, status: "blocked by policy: " + policy, path: hookConfigPath(host) });
+          return;
+        }
+        var result = mergeHookConfig(host, operation || "install");
+        if (operation === "remove") {
+          setHostDisabled(host, false);
+          rows.push({ host: label, status: result.changed ? "removed" : "not installed", path: result.file });
+        } else {
+          setHostDisabled(host, false);
+          var status = host === "codex"
+            ? (result.changed ? "configured; version unverified; review/trust required in Codex /hooks" : "unchanged; version unverified; review/trust in /hooks if needed")
+            : host === "antigravity"
+              ? (result.changed ? "configured, but unsupported pending version + visible E2E verification" : "unchanged; still unsupported pending version + visible E2E verification")
+              : (result.changed ? "configured; host version and visible E2E verification pending" : "unchanged; host version and visible E2E verification pending");
+          rows.push({ host: label, status: status, path: result.file });
+        }
+      } catch (err) {
+        rows.push({ host: label, status: "failed: " + err.message, path: hookConfigPath(host) });
+      }
+    });
+    return rows;
+  }
+
   function installPlugin(options) {
     options = options || {};
     var version = PLUGIN_VERSION;
     var source = embeddedPlugin(version);
     var dirs = detectOpenCodeConfigDirs();
     var rows = [];
+    var hookDir = path.join(userHome(), ".opencord");
+    var hookClient = path.join(hookDir, "opencord.js");
+    try {
+      fs.mkdirSync(hookDir, { recursive: true });
+      if (fs.existsSync(hookClient) &&
+          fs.readFileSync(hookClient, "utf8").indexOf(PLUGIN_MARKER) === -1) {
+        rows.push({ host: "Hook runtime", status: "skipped (target is not an Opencord file)", path: hookClient });
+        return rows;
+      } else {
+        fs.writeFileSync(hookClient, source);
+        rows.push({ host: "Hook runtime", status: "installed v" + version, path: hookClient });
+      }
+    } catch (err) {
+      rows.push({ host: "Hook runtime", status: "failed: " + err.message, path: hookClient });
+      return rows;
+    }
 
     dirs.forEach(function (dir) {
       var pluginsDir = path.join(dir, "plugins");
@@ -2273,17 +2735,24 @@
       }
     });
 
-    rows.push({ host: "Claude Code", status: "not supported yet (Phase 4)", path: "" });
-    rows.push({ host: "Codex CLI", status: "not supported yet (Phase 4)", path: "" });
-    rows.push({ host: "Gemini CLI", status: "not supported yet (Phase 4)", path: "" });
-    rows.push({ host: "Antigravity", status: "not supported yet (Phase 4)", path: "" });
-    rows.push({ host: "ChatGPT plugin", status: "not a presence host (no local lifecycle API)", path: "" });
+    rows = rows.concat(installHookAdapters("install"));
+    rows.push({ host: "ChatGPT chat/plugin", status: "unsupported (no local session lifecycle API; MCP is not a presence transport)", path: "" });
     return rows;
   }
 
   function uninstallPlugin() {
     var dirs = detectOpenCodeConfigDirs();
     var rows = [];
+    rows = rows.concat(installHookAdapters("remove"));
+    var hookClient = path.join(userHome(), ".opencord", "opencord.js");
+    try {
+      if (fs.existsSync(hookClient) && fs.readFileSync(hookClient, "utf8").indexOf(PLUGIN_MARKER) !== -1) {
+        fs.unlinkSync(hookClient);
+        rows.push({ host: "Hook runtime", status: "removed", path: hookClient });
+      }
+    } catch (err) {
+      rows.push({ host: "Hook runtime", status: "failed: " + err.message, path: hookClient });
+    }
     dirs.forEach(function (dir) {
       var target = path.join(dir, "plugins", "opencord.js");
       try {
@@ -2383,11 +2852,39 @@
       return;
     }
 
+    if (cmd === "hook") {
+      var hookHost = argv[1];
+      if (!HOOK_EVENTS[hookHost]) process.exitCode = 2;
+      else {
+        var hookResult = await runHook(hookHost, fs.readFileSync(0, "utf8"));
+        if (hookResult) process.stdout.write(hookResult + "\n");
+      }
+      return;
+    }
+
+    if (cmd === "disable" || cmd === "enable") {
+      var targetHost = argv[1];
+      if (!HOOK_EVENTS[targetHost]) {
+        console.error("host must be one of: claude, codex, gemini, antigravity");
+        process.exitCode = 2;
+        return;
+      }
+      setHostDisabled(targetHost, cmd === "disable");
+      var clearedReply = cmd === "disable"
+        ? await oneShot(endpoint, { v: PROTOCOL_VERSION, type: "host.clear", host: targetHost, nonce: "disable-" + Date.now() })
+        : null;
+      console.log(hostFor(targetHost).label + " adapter: " + (cmd === "disable" ? "disabled" : "enabled") +
+        (clearedReply && clearedReply.ok ? " (existing presence cleared)" : ""));
+      return;
+    }
+
     if (cmd === "install" || cmd === "repair") {
       var rows = installPlugin({ force: cmd === "repair" });
       console.log("Opencord install (" + (cmd === "repair" ? "repair" : "install") + "):");
       printRows(rows);
-      console.log("\nRestart OpenCode or run /reload to load the plugin.");
+      console.log("\nRestart/reload each detected host, then complete any host trust review.");
+      console.log("Codex hooks require review in /hooks. Presence acknowledgement is separate from visible Discord rendering.");
+      console.log("Antigravity remains unqualified until a named version range and visible end-to-end test pass.");
       console.log("Presence starts automatically; no Discord app or ID entry is needed in release builds.");
       return;
     }
@@ -2429,6 +2926,12 @@
         var target = path.join(dir, "plugins", "opencord.js");
         console.log("  OpenCode config: " + dir + (fs.existsSync(target) ? " (plugin installed)" : " (plugin missing)"));
       });
+      detectedHookHosts().forEach(function (host) {
+        var state = isHookInstalled(host) ? "configured" : "not configured";
+        if (isHostDisabled(host)) state += ", disabled";
+        state += ", qualification pending";
+        console.log("  " + hostFor(host).label + " hooks: " + state + " — " + hookConfigPath(host));
+      });
       var doctorStatus = await probeCore(endpoint);
       console.log("\n" + describeCoreStatus(doctorStatus));
       if (!doctorStatus) {
@@ -2449,7 +2952,9 @@
       "  uninstall    Remove the plugin and stop the local core\n" +
       "  status       Query the local core (stages, sessions, activity)\n" +
       "  stop         Stop the local core and clear presence\n" +
-      "  doctor       Show install, endpoint, and core diagnostics\n"
+      "  doctor       Show install, endpoint, and core diagnostics\n" +
+      "  disable HOST Disable one hook adapter (claude/codex/gemini/antigravity)\n" +
+      "  enable HOST  Re-enable one hook adapter\n"
     );
   }
 
@@ -2500,6 +3005,12 @@
     describeCoreStatus: describeCoreStatus,
     installPlugin: installPlugin,
     uninstallPlugin: uninstallPlugin,
+    installHookAdapters: installHookAdapters,
+    mergeHookConfig: mergeHookConfig,
+    detectedHookHosts: detectedHookHosts,
+    normalizeHookEvent: normalizeHookEvent,
+    runHook: runHook,
+    sendHookEvent: sendHookEvent,
     detectOpenCodeConfigDirs: detectOpenCodeConfigDirs,
     BUILD_CLIENT_ID: BUILD_CLIENT_ID,
     PLUGIN_VERSION: PLUGIN_VERSION,

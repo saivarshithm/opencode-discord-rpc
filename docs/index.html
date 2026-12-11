@@ -481,7 +481,7 @@
     <div class="step">
       <div class="step-number">2</div>
       <h3>Install the Plugin</h3>
-      <p>Run the installer. It writes the plugin into the detected OpenCode config and is safe to re-run.</p>
+      <p>Run the installer. It writes the OpenCode plugin and merges hook entries for detected hosts; it is safe to re-run and does not bypass host trust or policy.</p>
       <div class="code-wrap">
         <pre><code class="cmd-line">node opencord.js install</code></pre>
         <button class="copy-btn" onclick="copyText(this, 'node opencord.js install')">Copy</button>
@@ -512,6 +512,7 @@
     <h4>💡 Why no Discord app setup?</h4>
     <p>Discord Rich Presence requires one registered application identity. The Opencord release build carries it, injected at build time, while the open-source source tree keeps only a placeholder. Install, reload, done — no Developer Portal step.</p>
     <p style="font-size:0.85rem; margin-top:0.5rem;">Running from source? That build has no identity; use your own test app with <code>/opencord setup &lt;ClientID&gt;</code> for engineering only.</p>
+    <p style="font-size:0.85rem; margin-top:0.5rem;">Claude Code, Codex CLI, and Gemini CLI have hook adapters in qualification; Codex requires `/hooks` review. Antigravity is blocked pending a named version range and visible end-to-end verification. ChatGPT chat/plugins are not presence hosts.</p>
     <p style="font-size:0.85rem; margin-top:0.5rem;">Public release availability is pending Discord's written confirmation of this distribution model.</p>
   </div>
 </section>

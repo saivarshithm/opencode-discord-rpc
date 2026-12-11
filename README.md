@@ -21,7 +21,7 @@ Discord desktop Rich Presence
 - The first adapter promotes itself to the core owner inside its host process. Later adapters connect to it over a per-user named pipe (Windows) or unix socket (macOS/Linux). The core refuses to double-listen, so there is exactly one Discord IPC owner.
 - If the owner exits, another running adapter promotes itself and reconnects.
 - Sessions from several windows are arbitrated deterministically: waiting-for-input outranks a running tool, which outranks a working turn, which outranks idle; ties break by older session, then fixed host order, then session ID. Reordered, duplicate, or stale events cannot move a session backwards.
-- Only the session title, host label, and current tool name leave the adapter. Prompts, filenames, paths, tool arguments, and file contents are never sent.
+- The adapter sends a session identifier only over local IPC so events can be correlated; the Discord payload is limited to the host label, optional session title, current tool/state, and host image. Prompts, transcript data, filenames, paths, tool arguments/results, and file contents are never sent.
 
 ## Install
 
@@ -36,15 +36,32 @@ Release builds carry the project-owned Discord identity, injected at build time.
 node opencord.js install
 ```
 
-The installer writes `opencord.js` into `~/.config/opencode/plugins/`, is idempotent, and reports every other host honestly as not supported yet. You can also copy the file there yourself.
+The installer writes the OpenCode plugin and a local hook runner under `~/.opencord/`, then merges hooks only into detected host configs. Repair is repeatable and uninstall removes only Opencord-owned entries. It never bypasses host trust or policy.
 
-3. Run `/reload` in OpenCode.
+3. Reload each detected host. In Codex, review the new hook definitions with `/hooks` before trusting them.
 
-That's the whole install. `/opencord status` should show `identity: build-injected` and, once Discord answers, `handshake: ready`.
+`/opencord status` should show `identity: build-injected` and, once Discord answers, `handshake: ready`. Hook configuration installed is not the same as host support verified or activity visibly rendered.
 
 > **Release gate:** publishing a build that carries the shared identity is blocked until Discord confirms this distribution model in writing (GATE-01). The release workflow refuses to run until the repository variable `OPENCORD_RELEASE_CLEARED=true` is set after that confirmation is recorded. Until then, use the source-build path below for local use.
 
 > **For maintainers:** end users never create an application, but the project itself needs one. Create a single Discord application named **Opencord** once, store its Application ID as the `OPENCORD_APP_ID` repository secret, and every release gets it injected at build time. This is the same model VS Code, osu!, and PreMiD use.
+
+### Host integrations and qualification
+
+The installer can configure documented command-hook surfaces, but Opencord does not call a host supported until the named host version passes a visible Discord end-to-end test. Current status:
+
+| Host | Integration | Qualification |
+|---|---|---|
+| OpenCode | Plugin API | Implemented; current v3.0.1 card visibility awaits confirmation |
+| Claude Code | User hooks in `~/.claude/settings.json` | Configured when detected; host version and visible E2E pending; not advertised as supported yet |
+| Codex CLI/desktop | User hooks in `$CODEX_HOME/hooks.json` | Configured when detected; version unverified and `/hooks` review/trust required; not advertised as supported yet |
+| Gemini CLI | Hooks in `~/.gemini/settings.json` | Configured when detected; host version and visible E2E pending; not advertised as supported yet |
+| Antigravity | App hooks in `~/.gemini/config/hooks.json` | **Blocked / not advertised as supported** until a version range and visible end-to-end test are established |
+| ChatGPT chat/plugin directory | None | Unsupported: no local coding-session lifecycle API; MCP tools are not a presence transport |
+
+Hook invocations forward only the host, opaque session ID (local IPC only), normalized lifecycle event, and a sanitized current tool label. Prompt text, transcript paths, working directories, tool arguments/results, and file contents are discarded at the hook boundary. Hook processes use the installed Node runtime and the single local Opencord core. Sessions end on the host's documented `SessionEnd` event; if a host exits without one, stale hook sessions expire after four hours without activity. A hook-only core shuts down two minutes after its last session clears.
+
+Use `node opencord.js disable <host>` / `enable <host>` to disable or re-enable one hook adapter. Codex's hook trust review and administrator-managed policy remain in force; Opencord does not use trust bypass flags or modify managed configuration.
 
 ### Source / engineering build
 
@@ -99,9 +116,10 @@ Run these with the same JavaScript runtime that runs the plugin, or with Node 18
 
 | Command | Description |
 |---|---|
-| `node opencord.js install` | Install the OpenCode plugin into detected config directories |
-| `node opencord.js repair` | Rewrite the plugin even if it already exists |
-| `node opencord.js uninstall` | Remove Opencord-owned plugin files and stop the local core |
+| `node opencord.js install` | Install the OpenCode plugin plus adapters for detected host configs |
+| `node opencord.js repair` | Idempotently repair Opencord-owned plugin and hook entries |
+| `node opencord.js uninstall` | Remove Opencord-owned host config entries and stop the local core |
+| `node opencord.js disable <host>` / `enable <host>` | Independently disable or re-enable a hook adapter |
 | `node opencord.js status` | Query the local core: adapters, sessions, endpoint, handshake, activity |
 | `node opencord.js stop` | Stop the local core and clear presence |
 | `node opencord.js doctor` | Install paths, core endpoint, log path, and next step |
@@ -142,13 +160,13 @@ Discord shows the application name as the heading, the host logo as the large im
 
 | Session state | Discord shows |
 |---|---|
-| Host open, no session | Idle — OpenCode |
-| Session idle | Idle — OpenCode · <session title> |
-| Executing | Working — OpenCode · <session title> |
-| Tool running | Using bash / Using edit / … — OpenCode · <session title> |
-| Waiting for input | Waiting for input — OpenCode · <session title> |
+| Host open, no session | Idle — <host label> |
+| Session idle | Idle — <host label> · <session title> |
+| Executing | Working — <host label> · <session title> |
+| Tool running | Using <tool> — <host label> · <session title> |
+| Waiting for input | Waiting for input — <host label> · <session title> |
 
-The heading stays **Opencord** and the large image is the host logo (`host_opencode`), so each supported AI tool looks distinct while one application ID serves them all.
+The heading stays **Opencord** and the large image is the host logo (`host_opencode`, `host_claude`, and so on) for each configured host. Only qualified hosts should be considered supported.
 
 ## Troubleshooting
 
@@ -167,7 +185,7 @@ The heading stays **Opencord** and the large image is the host logo (`host_openc
 npm test
 ```
 
-The suite uses a fake Discord pipe and never touches the real Discord client. It covers handshake → `READY`, split/partial frames, nonce-correlated `SET_ACTIVITY` acks, rejected activities, clearing presence, the privacy allowlist, identity precedence, release-build injection, deterministic arbitration, stale/reordered events, single-owner takeover, pause/resume, asset fallback, adapter lifecycle, and installer idempotence. `OPENCORD_IPC_PATH` points the client at a specific Discord pipe; `OPENCORD_CORE_ENDPOINT` points adapters at a specific core endpoint.
+The suite uses a fake Discord pipe and never touches the real Discord client or user host configs. It covers handshake → `READY`, split/partial frames, nonce-correlated `SET_ACTIVITY` acks, rejected activities, clearing presence, the privacy allowlist, identity precedence, release-build injection, deterministic arbitration, stale/reordered events, single-owner takeover, pause/resume, asset fallback, hook payload normalization/privacy, short-lived hook sessions, installer merge/repair/uninstall, and host policy/trust reporting. `OPENCORD_IPC_PATH` points the client at a specific Discord pipe; `OPENCORD_CORE_ENDPOINT` points adapters at a specific core endpoint.
 
 ## Uninstall
 
@@ -175,7 +193,7 @@ The suite uses a fake Discord pipe and never touches the real Discord client. It
 node opencord.js uninstall
 ```
 
-This removes only Opencord-owned `opencord.js` files, stops the local core, and clears presence. Then restart OpenCode.
+This removes only Opencord-owned plugin and hook entries, stops the local core, and clears presence. Restart or reload each affected host. Codex may retain its own trust records; Opencord never edits those records.
 
 ## License
 

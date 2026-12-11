@@ -24,6 +24,9 @@ const {
   uninstallPlugin,
   PROTOCOL_VERSION,
   PLUGIN_VERSION,
+  normalizeHookEvent,
+  sendHookEvent,
+  installHookAdapters,
 } = plugin.__test;
 
 const TEST_ID = "123456789012345678";
@@ -222,7 +225,9 @@ test("event validation drops unknown hosts, events, and extra fields", () => {
   assert.equal(validateEvent({ host: "opencode", event: "prompt.sent", sessionId: "s1" }).ok, false);
   assert.equal(validateEvent({ host: "opencode", event: "session.start", sessionId: "" }).ok, false);
   assert.equal(validateEvent({ host: "opencode", event: "session.start", sessionId: "x".repeat(201) }).ok, false);
+  assert.equal(validateEvent({ host: "opencode", event: "session.start", sessionId: "C:/private/path" }).ok, false);
   assert.equal(validateEvent({ host: "opencode", event: "session.start", sessionId: "s1", tool: "bad tool name!" }).value.tool, undefined);
+  assert.equal(validateEvent({ host: "opencode", event: "session.tool", sessionId: "s1", tool: "C:/private/path" }).value.tool, undefined);
 
   assert.equal(validateClientMessage({ v: 2, type: "status" }).ok, false);
   assert.equal(validateClientMessage({ v: PROTOCOL_VERSION, type: "status" }).ok, true);
@@ -430,6 +435,8 @@ test("a rejected host image falls back to text-only presence", async () => {
 test("installer is idempotent, pins the version, and removes only its own file", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencord-install-"));
   const previous = process.env.OPENCORD_OPENCODE_CONFIG;
+  const previousHome = process.env.OPENCORD_HOME;
+  process.env.OPENCORD_HOME = dir;
   process.env.OPENCORD_OPENCODE_CONFIG = dir;
   try {
     const first = installPlugin();
@@ -453,6 +460,8 @@ test("installer is idempotent, pins the version, and removes only its own file",
   } finally {
     if (previous === undefined) delete process.env.OPENCORD_OPENCODE_CONFIG;
     else process.env.OPENCORD_OPENCODE_CONFIG = previous;
+    if (previousHome === undefined) delete process.env.OPENCORD_HOME;
+    else process.env.OPENCORD_HOME = previousHome;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -514,5 +523,123 @@ test("the first adapter promotes to core and later adapters join it", async () =
     if (previousIpc === undefined) delete process.env.OPENCORD_IPC_PATH;
     else process.env.OPENCORD_IPC_PATH = previousIpc;
     await closeServer(server);
+  }
+});
+
+test("host hook normalizers forward only lifecycle, session id, and tool label", () => {
+  const canary = "PRIVATE_PROMPT_PATH_SECRET";
+  const normalized = normalizeHookEvent("claude", {
+    hook_event_name: "PreToolUse",
+    session_id: "session-1",
+    tool_name: "Bash",
+    prompt: canary,
+    cwd: "C:/private/path",
+    transcript_path: "C:/private/transcript.jsonl",
+    tool_input: { command: canary, file_path: canary },
+  });
+  assert.deepEqual(normalized, {
+    host: "claude",
+    kind: "session.tool",
+    sessionId: "session-1",
+    tool: "Bash",
+  });
+  assert.equal(JSON.stringify(normalized).includes(canary), false);
+  assert.equal(normalizeHookEvent("claude", {
+    hook_event_name: "Notification",
+    notification_type: "idle_prompt",
+    session_id: "s1",
+  }), null);
+  assert.deepEqual(normalizeHookEvent("claude", {
+    hook_event_name: "Notification",
+    notification_type: "permission_prompt",
+    session_id: "s1",
+    message: canary,
+  }), { host: "claude", kind: "session.waiting", sessionId: "s1" });
+  assert.deepEqual(normalizeHookEvent("gemini", {
+    hookEventName: "BeforeTool",
+    sessionId: "g1",
+    toolCall: { name: "write_file", args: { Content: canary } },
+    lastUserInput: canary,
+  }), { host: "gemini", kind: "session.tool", sessionId: "g1", tool: "write_file" });
+  assert.equal(normalizeHookEvent("antigravity", {
+    hookEventName: "SessionEnd",
+    conversationId: "a1",
+  }), null, "Antigravity does not document SessionEnd");
+});
+
+test("hook client acknowledges events and preserves sessions between invocations", async () => {
+  const activities = [];
+  await withCore(autoDiscord(activities), async (core, endpoint) => {
+    const previousEndpoint = process.env.OPENCORD_CORE_ENDPOINT;
+    process.env.OPENCORD_CORE_ENDPOINT = endpoint;
+    try {
+      const accepted = await sendHookEvent({ host: "claude", kind: "session.start", sessionId: "hook-session" });
+      assert.equal(accepted, true, "hook client receives core acceptance, not a Discord visibility claim");
+      await waitFor(() => core.status().sessions === 1 && core.status().adapters === 0);
+      const retained = activities[activities.length - 1];
+      assert.ok(retained && retained.state === "Claude Code", "presence remains active after the hook process exits");
+
+      const ended = await sendHookEvent({ host: "claude", kind: "session.end", sessionId: "hook-session" });
+      assert.equal(ended, true);
+      await waitFor(() => core.status().sessions === 0);
+      await waitFor(() => activities[activities.length - 1] === null);
+    } finally {
+      if (previousEndpoint === undefined) delete process.env.OPENCORD_CORE_ENDPOINT;
+      else process.env.OPENCORD_CORE_ENDPOINT = previousEndpoint;
+    }
+  });
+});
+
+test("hook installer merges and removes only Opencord-owned entries", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "opencord-hooks-"));
+  const oldHome = process.env.OPENCORD_HOME;
+  const oldCodex = process.env.CODEX_HOME;
+  process.env.OPENCORD_HOME = home;
+  process.env.CODEX_HOME = path.join(home, ".codex");
+  try {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    fs.mkdirSync(process.env.CODEX_HOME, { recursive: true });
+    fs.mkdirSync(path.join(home, ".gemini"), { recursive: true });
+    fs.mkdirSync(path.join(home, ".antigravity"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ custom: "keep" }));
+    fs.writeFileSync(path.join(home, ".gemini", "settings.json"), JSON.stringify({
+      general: { vimMode: true },
+      hooks: { BeforeTool: [{ matcher: "other", hooks: [{ name: "other", type: "command", command: "keep-me" }] }] },
+    }));
+    fs.mkdirSync(path.join(home, ".gemini", "config"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".gemini", "config", "hooks.json"), JSON.stringify({ custom: { enabled: true } }));
+
+    fs.writeFileSync(path.join(process.env.CODEX_HOME, "config.toml"), "[features]\nhooks = false\n");
+    const policyRows = installHookAdapters("install");
+    assert.match(policyRows.find((row) => row.host === "Codex").status, /blocked by policy/);
+    assert.equal(fs.existsSync(path.join(process.env.CODEX_HOME, "hooks.json")), false);
+    fs.unlinkSync(path.join(process.env.CODEX_HOME, "config.toml"));
+
+    const installed = installHookAdapters("install");
+    assert.equal(installed.length, 4);
+    assert.ok(fs.existsSync(path.join(process.env.CODEX_HOME, "hooks.json")));
+    const repeated = installHookAdapters("install");
+    assert.ok(repeated.every((row) => row.status.startsWith("unchanged")), "repeat install is semantically idempotent");
+    const gemini = JSON.parse(fs.readFileSync(path.join(home, ".gemini", "settings.json"), "utf8"));
+    assert.equal(gemini.general.vimMode, true);
+    assert.equal(gemini.hooks.BeforeTool.length, 2);
+    const antigravity = JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "hooks.json"), "utf8"));
+    assert.equal(antigravity.custom.enabled, true);
+    assert.equal(antigravity.opencord.enabled, true);
+
+    const removed = installHookAdapters("remove");
+    assert.equal(removed.length, 4);
+    const geminiAfter = JSON.parse(fs.readFileSync(path.join(home, ".gemini", "settings.json"), "utf8"));
+    assert.deepEqual(geminiAfter.hooks.BeforeTool, [{ matcher: "other", hooks: [{ name: "other", type: "command", command: "keep-me" }] }]);
+    const antigravityAfter = JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "hooks.json"), "utf8"));
+    assert.deepEqual(antigravityAfter, { custom: { enabled: true } });
+    const claudeAfter = JSON.parse(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8"));
+    assert.deepEqual(claudeAfter, { custom: "keep" });
+  } finally {
+    if (oldHome === undefined) delete process.env.OPENCORD_HOME;
+    else process.env.OPENCORD_HOME = oldHome;
+    if (oldCodex === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = oldCodex;
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
