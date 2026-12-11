@@ -57,10 +57,33 @@ Your Client ID is stored in OpenCode's durable storage — set once, works forev
 | Command | Description |
 |---|---|
 | `/opencord setup <ClientID>` | Configure your Discord Client ID and connect |
-| `/opencord status` | Check configuration and whether Discord has verified the connection (READY) |
+| `/opencord status` | Show each stage separately: host event, endpoint, handshake, activity ack, visibility |
 | `/opencord enable` | Connect to Discord |
 | `/opencord disable` | Disconnect and clear presence |
-| `/opencord test` | Send a test activity and wait for Discord's acknowledgement |
+| `/opencord test` | Send a test activity and report Discord's nonce-matched acknowledgement (visibility is separate) |
+
+## Status output
+
+`/opencord status` reports each stage independently instead of collapsing everything into "connected":
+
+```
+Opencord: ✅ Configured (ID: 123456789012345678)
+host event observed: session.tool.called @ 12:05:04 PM
+local core: running
+Discord endpoint: \\.\pipe\discord-ipc-0
+handshake: ready
+activity: acked @ 12:05:04 PM
+visibility: unverified
+```
+
+- **host event observed** — the last OpenCode lifecycle event Opencord saw.
+- **local core** — the plugin process itself is running.
+- **Discord endpoint** — the IPC pipe Discord is listening on.
+- **handshake** — `pending` until Discord sends `READY`; never inferred from a socket write.
+- **activity** — `pending`, `acked`, `rejected`, or `clearing`. `acked` means Discord echoed the nonce.
+- **visibility** — always `unverified`: acknowledgement proves Discord accepted the payload, not that it rendered on your profile.
+
+An acknowledgement is not proof of rendering. Only your own profile view is visibility evidence.
 
 ## Presence states
 
@@ -78,9 +101,20 @@ Only the session title and current tool name are sent. Prompts, filenames, file 
 
 ## Troubleshooting
 
-- **`/opencord status` says "socket connected, waiting for READY"** — Discord accepted the local connection but did not complete the handshake. Restart the Discord desktop app, then run `/opencord status` again.
+- **`/opencord status` shows `handshake: pending`** — Discord accepted the local connection but has not sent `READY`. Restart the Discord desktop app, then run `/opencord status` again.
+- **`/opencord status` shows `activity: rejected`** — Discord returned an error; the message is shown under `last rejection`. `/opencord test` reproduces it with a known payload.
 - **Discord stays closed / restarts** — Opencord reconnects automatically with exponential backoff.
 - **Activity not visible on your profile** — make sure Discord's **Activity Status** setting is enabled (User Settings → Activity Privacy).
+
+## Development
+
+Run the automated IPC tests (they use a fake Discord pipe and never touch the real Discord client):
+
+```bash
+npm test
+```
+
+The suite covers handshake → `READY`, split/partial frames, nonce-correlated `SET_ACTIVITY` acks, rejected activities, clearing presence, and the privacy allowlist. `OPENCORD_IPC_PATH` can point the client at a specific pipe for harness testing.
 
 ## Uninstall
 
@@ -88,7 +122,7 @@ Remove `opencord.js` (and `VERSION`) from `~/.config/opencode/plugins/` and run 
 
 ## How it works
 
-Connects to Discord's local IPC pipe, waits for Discord's `READY` dispatch, then sends `SET_ACTIVITY` frames and waits for the nonce-matched acknowledgement before reporting success. Connection status reflects the real protocol state, not just an open socket. Automatically reconnects if Discord isn't running.
+Connects to Discord's local IPC pipe, waits for Discord's `READY` dispatch, then sends `SET_ACTIVITY` frames and waits for the nonce-matched acknowledgement before reporting success. Only an allowlist of fields (`details`, `state`, `timestamps.start`, and optional asset keys) can reach Discord. Connection status reflects the real protocol state, not just an open socket. Automatically reconnects if Discord isn't running.
 
 ## License
 

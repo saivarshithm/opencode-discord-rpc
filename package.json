@@ -14,7 +14,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --check opencord.js"
+    "test": "node --check opencord.js && node --test test/"
   },
   "keywords": [
     "opencode",

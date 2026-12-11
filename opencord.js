@@ -70,7 +70,32 @@
     return activity;
   }
 
+  // Enforce the privacy boundary at the last possible point: only these
+  // fields may ever reach Discord, regardless of what a caller passes in.
+  function allowlistActivity(activity) {
+    if (!activity) return null;
+    var out = {};
+    var details = truncateText(activity.details);
+    var state = truncateText(activity.state);
+    if (details) out.details = details;
+    if (state) out.state = state;
+    if (activity.timestamps && typeof activity.timestamps.start === "number") {
+      out.timestamps = { start: activity.timestamps.start };
+    }
+    if (activity.assets) {
+      var assets = {};
+      ["large_image", "large_text", "small_image", "small_text"].forEach(function (key) {
+        if (typeof activity.assets[key] === "string" && activity.assets[key]) {
+          assets[key] = activity.assets[key];
+        }
+      });
+      if (Object.keys(assets).length) out.assets = assets;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   function candidatePipes() {
+    if (process.env.OPENCORD_IPC_PATH) return [process.env.OPENCORD_IPC_PATH];
     const platform = process.platform;
     const pipes = [];
 
@@ -110,8 +135,16 @@
     this.pendingActivityWaiter = null;
     this.pending = new Map(); // nonce -> { resolve, reject, timer }
     this.rxBuffer = Buffer.alloc(0);
+    this.stages = {
+      hostEvent: null,
+      endpoint: null,
+      handshake: "idle",
+      activity: "none",
+      visibility: "unverified",
+    };
     this.lastAckAt = 0;
     this.lastActivity = null;
+    this.lastReject = null;
     this.lastError = null;
     this.onReady = null;
     this.onError = null;
@@ -154,6 +187,7 @@
       if (resolved) return;
       resolved = true;
       clearConnectTimer();
+      self.stages.endpoint = pipes[index];
       console.log("[opencord v" + PLUGIN_VERSION + "] Connected to Discord IPC pipe: " + pipes[index]);
       self.attachSocket(socket);
     }
@@ -184,6 +218,7 @@
     this.connecting = false;
     this.reconnectAttempt = 0;
     this.rxBuffer = Buffer.alloc(0);
+    this.stages.handshake = "pending";
 
     socket.setNoDelay(true);
 
@@ -204,6 +239,7 @@
     // handshaked only becomes true when Discord actually replies with READY.
     this.handshakeTimer = setTimeout(function () {
       if (self.destroyed || self.handshaked) return;
+      self.stages.handshake = "failed";
       self.lastError = "Discord did not answer the handshake (no READY)";
       console.warn("[opencord v" + PLUGIN_VERSION + "] " + self.lastError);
       self.teardown();
@@ -252,6 +288,7 @@
       var reason = payload && payload.message ? payload.message : "Discord closed the IPC socket";
       var code = payload && payload.code != null ? payload.code : "?";
       this.lastError = reason + " (code " + code + ")";
+      this.stages.handshake = "closed";
       console.warn("[opencord v" + PLUGIN_VERSION + "] " + this.lastError);
       this.teardown();
       this.scheduleReconnect();
@@ -262,6 +299,7 @@
     var evt = payload.evt;
     if (evt === "READY") {
       this.handshaked = true;
+      this.stages.handshake = "ready";
       this.lastError = null;
       if (this.handshakeTimer) {
         clearTimeout(this.handshakeTimer);
@@ -277,6 +315,8 @@
       var message = payload.data && payload.data.message ? payload.data.message : "Discord IPC error";
       var err = new Error(message);
       this.lastError = message;
+      this.lastReject = { at: Date.now(), message: message, code: payload.data && payload.data.code };
+      this.stages.activity = "rejected";
       console.warn("[opencord v" + PLUGIN_VERSION + "] Discord error: " + message);
       this.rejectPending(payload.nonce, err);
       if (this.onError) this.onError(err);
@@ -290,6 +330,8 @@
       if (entry.timer) clearTimeout(entry.timer);
       this.lastAckAt = Date.now();
       this.lastActivity = entry.activity;
+      this.stages.activity = "acked";
+      this.lastReject = null;
       entry.resolve(payload);
     }
   };
@@ -354,6 +396,8 @@
 
   OpencordRPC.prototype.setActivity = function (activity) {
     var self = this;
+    activity = allowlistActivity(activity);
+    this.stages.activity = activity ? "pending" : "clearing";
     if (!this.handshaked) {
       this.pendingActivity = activity;
       this.connect();
@@ -370,6 +414,8 @@
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () {
         self.pending.delete(nonce);
+        self.stages.activity = "rejected";
+        self.lastReject = { at: Date.now(), message: "no acknowledgement within " + ACK_TIMEOUT_MS + "ms" };
         reject(new Error("Discord did not acknowledge the activity"));
       }, ACK_TIMEOUT_MS);
       if (timer.unref) timer.unref();
@@ -381,6 +427,8 @@
           self.pending.delete(nonce);
           if (entry.timer) clearTimeout(entry.timer);
         }
+        self.stages.activity = "rejected";
+        self.lastReject = { at: Date.now(), message: err.message };
         reject(err);
       });
     });
@@ -396,6 +444,7 @@
     this.handshaked = false;
     this.socket = null;
     this.connecting = false;
+    if (this.stages.handshake !== "failed") this.stages.handshake = "disconnected";
 
     var delay = Math.min(
       RECONNECT_BASE_MS * Math.pow(2, Math.min(this.reconnectAttempt, 6)),
@@ -415,6 +464,7 @@
   OpencordRPC.prototype.teardown = function () {
     this.connected = false;
     this.handshaked = false;
+    if (this.stages.handshake !== "failed") this.stages.handshake = "disconnected";
     if (this.handshakeTimer) { clearTimeout(this.handshakeTimer); this.handshakeTimer = null; }
     if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
@@ -432,6 +482,10 @@
       entry.reject(err);
     });
     this.pending.clear();
+
+    if (this.onDisconnect) {
+      try { this.onDisconnect(); } catch {}
+    }
   };
 
   OpencordRPC.prototype.disconnect = function () {
@@ -450,12 +504,30 @@
     }
   };
 
+  OpencordRPC.prototype.noteHostEvent = function (type) {
+    this.stages.hostEvent = { type: type, at: Date.now() };
+  };
+
   OpencordRPC.prototype.describe = function () {
-    if (this.destroyed) return "stopped";
-    if (this.handshaked) return "READY (verified by Discord)";
-    if (this.connected) return "socket connected, waiting for READY";
-    if (this.connecting) return "connecting";
-    return "disconnected";
+    var host = this.stages.hostEvent
+      ? this.stages.hostEvent.type + " @ " + new Date(this.stages.hostEvent.at).toLocaleTimeString()
+      : "none observed yet";
+    var handshake = this.destroyed ? "stopped" : this.stages.handshake;
+    var activity = this.stages.activity;
+    if (this.stages.activity === "acked" && this.lastAckAt) {
+      activity += " @ " + new Date(this.lastAckAt).toLocaleTimeString();
+    }
+    var lines = [
+      "host event observed: " + host,
+      "local core: running",
+      "Discord endpoint: " + (this.stages.endpoint || "not found"),
+      "handshake: " + handshake,
+      "activity: " + activity,
+      "visibility: " + this.stages.visibility,
+    ];
+    if (this.lastReject) lines.push("last rejection: " + this.lastReject.message);
+    if (this.lastError) lines.push("last error: " + this.lastError);
+    return lines.join("\n");
   };
 
   // ┌─────────────────────────────────────────────────────────────────────┐
@@ -540,6 +612,7 @@
     var currentTool = null;
     var waitingForInput = false;
     var lastActivityKey = null;
+    var lastHostEvent = null;
 
     function clearActivityState() {
       activeSessionID = null;
@@ -616,6 +689,8 @@
       var type = event.type;
       var data = event.data || {};
       var sessionID = data.sessionID;
+      lastHostEvent = { type: type, at: Date.now() };
+      if (rpc) rpc.noteHostEvent(type);
 
       switch (type) {
         case "session.created":
@@ -752,12 +827,15 @@
 
             if (action === "status") {
               var configuredMsg = configured ? "✅ Configured" : "❌ Not configured";
-              var stateMsg = rpc ? rpc.describe() : "not started";
               var clientMsg = storedClientId ? " (ID: " + storedClientId + ")" : "";
-              var ackMsg = rpc && rpc.lastAckAt ? "\nLast activity acknowledged by Discord: " + new Date(rpc.lastAckAt).toLocaleTimeString() : "";
-              var errMsg = rpc && rpc.lastError ? "\nLast error: " + rpc.lastError : "";
-              await reply("Opencord: " + configuredMsg + "\nDiscord: " + stateMsg + clientMsg + ackMsg + errMsg + "\n" +
-                "Run /opencord setup <ClientID> to configure.");
+              var hostMsg = lastHostEvent
+                ? lastHostEvent.type + " @ " + new Date(lastHostEvent.at).toLocaleTimeString()
+                : "none observed yet";
+              var report = rpc
+                ? rpc.describe()
+                : "host event observed: " + hostMsg + "\nlocal core: running\nDiscord endpoint: not searched\nhandshake: not started\nactivity: none\nvisibility: unverified";
+              var hint = configured ? "" : "\nRun /opencord setup <ClientID> to configure.";
+              await reply("Opencord: " + configuredMsg + clientMsg + "\n" + report + hint);
               return;
             }
 
@@ -798,9 +876,11 @@
               });
               try {
                 await rpc.setActivity(testActivity);
-                await reply("✅ Test activity acknowledged by Discord. Check your profile now.");
+                await reply("✅ Discord acknowledged the test activity (nonce-matched).\n" +
+                  "Visibility: unverified — check your profile. An acknowledgement is not proof of rendering.");
               } catch (err) {
-                await reply("❌ Discord did not acknowledge the test activity: " + err.message);
+                await reply("❌ Discord did not acknowledge the test activity: " + err.message +
+                  "\nTry restarting Discord, then /opencord enable.");
               }
               refreshActivity(true);
               return;
@@ -833,6 +913,15 @@
 
   pluginExport.server = function () {
     return {};
+  };
+
+  // Exposed for engineering validation tests only. Not a public API.
+  pluginExport.__test = {
+    OpencordRPC: OpencordRPC,
+    buildActivity: buildActivity,
+    allowlistActivity: allowlistActivity,
+    candidatePipes: candidatePipes,
+    PLUGIN_VERSION: PLUGIN_VERSION,
   };
 
   module.exports = pluginExport;
