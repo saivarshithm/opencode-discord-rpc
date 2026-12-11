@@ -101,7 +101,7 @@ Only the session title and current tool name are sent. Prompts, filenames, file 
 
 ## Troubleshooting
 
-- **`/opencord status` shows `handshake: pending`** — Discord accepted the local connection but has not sent `READY`. Restart the Discord desktop app, then run `/opencord status` again.
+- **`/opencord status` shows `handshake: pending`** — Discord accepted the local connection but has not sent `READY`. This is common when several OpenCode windows/servers are open: each process opens its own Discord connection, and Discord can delay a new handshake while others are active. Close extra OpenCode windows; Opencord waits 20s and then retries. The single-owner daemon in the roadmap removes this contention.
 - **`/opencord status` shows `activity: rejected`** — Discord returned an error; the message is shown under `last rejection`. `/opencord test` reproduces it with a known payload.
 - **Discord stays closed / restarts** — Opencord reconnects automatically with exponential backoff.
 - **Activity not visible on your profile** — make sure Discord's **Activity Status** setting is enabled (User Settings → Activity Privacy).

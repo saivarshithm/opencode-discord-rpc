@@ -38,7 +38,10 @@
   const OP_PONG = 4;
 
   const CONNECT_TIMEOUT_MS = 5000;
-  const HANDSHAKE_TIMEOUT_MS = 10000;
+  // Discord can delay READY when several OpenCode processes hold IPC sockets
+  // at once (multiple windows/servers). Wait longer before declaring failure,
+  // otherwise a slow-but-valid handshake gets killed and retried in a loop.
+  const HANDSHAKE_TIMEOUT_MS = 20000;
   const ACK_TIMEOUT_MS = 10000;
   const RECONNECT_BASE_MS = 1000;
   const RECONNECT_MAX_MS = 30000;
