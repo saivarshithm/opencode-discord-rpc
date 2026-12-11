@@ -6,12 +6,22 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const net = require("node:net");
+const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
 
 const plugin = require("../opencord.js");
-const { OpencordRPC, buildActivity, allowlistActivity, candidatePipes } = plugin.__test;
+const {
+  OpencordRPC,
+  buildActivity,
+  allowlistActivity,
+  candidatePipes,
+  resolveClientId,
+  isApplicationId,
+  BUILD_CLIENT_ID,
+} = plugin.__test;
 
 function makePipePath() {
   const id = process.pid + "-" + crypto.randomBytes(4).toString("hex");
@@ -206,5 +216,66 @@ test("OPENCORD_IPC_PATH overrides endpoint discovery", () => {
     assert.deepEqual(candidatePipes(), ["custom-endpoint"]);
   } finally {
     delete process.env.OPENCORD_IPC_PATH;
+  }
+});
+
+test("source builds ship a placeholder, never an Application ID", () => {
+  assert.equal(BUILD_CLIENT_ID, "__OPENCORD_BUILD_APP_ID__");
+  assert.equal(isApplicationId(BUILD_CLIENT_ID), false);
+  assert.equal(isApplicationId("123456789012345678"), true);
+  assert.equal(isApplicationId("not-an-id"), false);
+  assert.equal(isApplicationId("123"), false);
+});
+
+test("identity precedence: environment > build > stored", () => {
+  const saved = process.env.OPENCORD_CLIENT_ID;
+  try {
+    delete process.env.OPENCORD_CLIENT_ID;
+    assert.deepEqual(
+      resolveClientId({ buildId: "222222222222222222", storedId: "333333333333333333" }),
+      { id: "222222222222222222", source: "build-injected" }
+    );
+    assert.deepEqual(
+      resolveClientId({ buildId: BUILD_CLIENT_ID, storedId: "333333333333333333" }),
+      { id: "333333333333333333", source: "local override" }
+    );
+
+    process.env.OPENCORD_CLIENT_ID = "111111111111111111";
+    assert.deepEqual(
+      resolveClientId({ buildId: "222222222222222222", storedId: "333333333333333333" }),
+      { id: "111111111111111111", source: "environment override" }
+    );
+  } finally {
+    if (saved === undefined) delete process.env.OPENCORD_CLIENT_ID;
+    else process.env.OPENCORD_CLIENT_ID = saved;
+  }
+});
+
+test("release build injects the project identity and removes the placeholder", () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "opencord-build-"));
+  try {
+    execFileSync(process.execPath, ["scripts/build.js"], {
+      cwd: path.join(__dirname, ".."),
+      env: { ...process.env, OPENCORD_APP_ID: "123456789012345678", OPENCORD_BUILD_OUT: out },
+      stdio: "pipe",
+    });
+    const built = fs.readFileSync(path.join(out, "opencord.js"), "utf8");
+    assert.match(built, /var BUILD_CLIENT_ID = "123456789012345678";/);
+    assert.equal(built.includes("__OPENCORD_BUILD_APP_ID__"), false);
+    assert.ok(fs.existsSync(path.join(out, "VERSION")));
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("release build refuses a missing or invalid identity", () => {
+  for (const value of ["", "not-an-id", "123"]) {
+    assert.throws(() => {
+      execFileSync(process.execPath, ["scripts/build.js"], {
+        cwd: path.join(__dirname, ".."),
+        env: { ...process.env, OPENCORD_APP_ID: value, OPENCORD_BUILD_OUT: path.join(os.tmpdir(), "opencord-build-invalid") },
+        stdio: "pipe",
+      });
+    });
   }
 });

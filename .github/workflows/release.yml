@@ -1,0 +1,58 @@
+name: Release build
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Require written Discord clearance (GATE-01)
+        if: vars.OPENCORD_RELEASE_CLEARED != 'true'
+        run: |
+          echo "GATE-01 is not cleared."
+          echo "Distribution of a shared Application ID is on hold until Discord"
+          echo "confirms the model in writing."
+          echo "Set the repository variable OPENCORD_RELEASE_CLEARED=true only after"
+          echo "that confirmation is recorded in the project decision record."
+          exit 1
+
+      - name: Check tag matches VERSION
+        run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+
+      - name: Test
+        run: npm test
+
+      - name: Build with the project identity
+        env:
+          OPENCORD_APP_ID: ${{ secrets.OPENCORD_APP_ID }}
+        run: npm run build
+
+      - name: Verify no placeholder remains
+        run: |
+          if grep -q "__OPENCORD_BUILD_APP_ID__" dist/opencord.js; then
+            echo "Placeholder still present in the release artifact"
+            exit 1
+          fi
+
+      - name: Publish release artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/opencord.js VERSION \
+            --title "Opencord $GITHUB_REF_NAME" \
+            --notes "Release build with the project-owned Discord identity injected at build time. No application setup is required."

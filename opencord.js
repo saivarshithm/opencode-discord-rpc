@@ -25,6 +25,35 @@
   var DISCORD_PORTAL_URL = "https://discord.com/developers/applications";
   var STORAGE_KEY = "opencordClientId";
 
+  // Release identity. The open-source source tree intentionally contains only
+  // this placeholder: `npm run build` injects the project-owned Application ID
+  // at release time from CI (OPENCORD_APP_ID), so no credential is embedded in
+  // the public source or documented per-user. Source/engineering builds can
+  // still use OPENCORD_CLIENT_ID or /opencord setup.
+  var BUILD_CLIENT_ID = "__OPENCORD_BUILD_APP_ID__";
+
+  function isApplicationId(value) {
+    return typeof value === "string" && /^\d{17,20}$/.test(value.trim());
+  }
+
+  // Precedence: explicit environment override (engineering) → build-injected
+  // project identity (release) → stored local override (source builds/legacy).
+  // A release build always wins over a stale stored Client ID so old per-user
+  // setup values cannot break zero-setup installs.
+  function resolveClientId(options) {
+    options = options || {};
+    if (isApplicationId(process.env.OPENCORD_CLIENT_ID)) {
+      return { id: process.env.OPENCORD_CLIENT_ID.trim(), source: "environment override" };
+    }
+    if (isApplicationId(options.buildId)) {
+      return { id: options.buildId.trim(), source: "build-injected" };
+    }
+    if (isApplicationId(options.storedId)) {
+      return { id: options.storedId.trim(), source: "local override" };
+    }
+    return { id: null, source: "none" };
+  }
+
   // ┌─────────────────────────────────────────────────────────────────────┐
   // │ Discord IPC client                                                  │
   // └─────────────────────────────────────────────────────────────────────┘
@@ -538,12 +567,9 @@
   // │ Plugin                                                              │
   // └─────────────────────────────────────────────────────────────────────┘
 
-  function isConfigured(clientId) {
-    return !!clientId && String(clientId).trim().length > 0;
-  }
-
   function setup(ctx) {
     var storedClientId = null;
+    var identitySource = "none";
     var configured = false;
     var rpc = null;
     var setupShown = false;
@@ -551,19 +577,21 @@
     // Persistent elapsed time (like antigravity-rpc)
     var activityStartTime = Date.now();
 
-    // Load stored Client ID from OpenCode's durable storage.
+    // Resolve the Discord identity: environment override → build-injected
+    // project identity → stored local override (source/engineering builds).
     (async function () {
+      var stored = null;
       try {
-        storedClientId = await ctx.storage.get(STORAGE_KEY);
+        stored = await ctx.storage.get(STORAGE_KEY);
       } catch {}
-      if (!isConfigured(storedClientId)) {
-        storedClientId = process.env.OPENCORD_CLIENT_ID || null;
-      }
-      configured = isConfigured(storedClientId);
+      var resolved = resolveClientId({ buildId: BUILD_CLIENT_ID, storedId: stored });
+      storedClientId = resolved.id;
+      identitySource = resolved.source;
+      configured = !!resolved.id;
 
       if (configured) {
-        console.log("[opencord v" + PLUGIN_VERSION + "] Client ID loaded from storage. Connecting...");
-        startRPC(String(storedClientId).trim());
+        console.log("[opencord v" + PLUGIN_VERSION + "] Identity (" + identitySource + ") loaded. Connecting...");
+        startRPC(resolved.id);
       } else if (!setupShown) {
         setupShown = true;
         showSetupNotice();
@@ -594,17 +622,15 @@
         rpc.disconnect();
         rpc = null;
       }
-      configured = false;
       clearActivityState();
     }
 
     function showSetupNotice() {
       console.warn(
-        "\n[opencord v" + PLUGIN_VERSION + "] Discord Rich Presence — not configured yet.\n" +
-        "  1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
-        "  2. Copy the Client ID from General Information\n" +
-        "  3. Run in OpenCode: /opencord setup <YourClientID>\n" +
-        "  4. Done — works automatically, no logo upload needed.\n"
+        "\n[opencord v" + PLUGIN_VERSION + "] Discord Rich Presence — no identity in this build.\n" +
+        "  Release builds include the project identity; users need no setup.\n" +
+        "  Engineering/source build: /opencord setup <YourClientID> or set OPENCORD_CLIENT_ID.\n" +
+        "  (Get a test app at " + DISCORD_PORTAL_URL + " — not required for release builds.)\n"
       );
     }
 
@@ -801,10 +827,25 @@
 
             if (action === "setup") {
               var clientId = parts.slice(1).join(" ").trim();
+              if (identitySource === "build-injected") {
+                await reply(
+                  "ℹ️ This release already includes the Opencord identity" +
+                  (storedClientId ? " (ID: " + storedClientId + ")" : "") +
+                  ".\nNo setup is needed.\n" +
+                  "Engineering override: build from source and set OPENCORD_CLIENT_ID."
+                );
+                return;
+              }
+              if (identitySource === "environment override") {
+                await reply("ℹ️ The identity is set by OPENCORD_CLIENT_ID. Unset it to use a stored Client ID.");
+                return;
+              }
               if (!clientId) {
                 await reply(
-                  "🔧 Opencord setup\n\n" +
-                  "1. Create a free app at " + DISCORD_PORTAL_URL + " → New Application\n" +
+                  "🔧 Opencord engineering setup (source builds only)\n\n" +
+                  "Release builds already include the project identity — no setup is needed.\n\n" +
+                  "For a source build:\n" +
+                  "1. Create a test app at " + DISCORD_PORTAL_URL + " → New Application\n" +
                   "2. Copy the Client ID from General Information\n" +
                   "3. Run: /opencord setup <YourClientID>\n" +
                   "   Example: /opencord setup 123456789012345678\n" +
@@ -813,13 +854,18 @@
                 );
                 return;
               }
+              if (!isApplicationId(clientId)) {
+                await reply("❌ That does not look like a Discord Application ID (17–20 digits).");
+                return;
+              }
               try {
                 await ctx.storage.set(STORAGE_KEY, clientId);
                 storedClientId = clientId;
+                identitySource = "local override";
                 configured = true;
                 startRPC(clientId);
                 await reply(
-                  "✅ Discord Client ID stored!\n" +
+                  "✅ Engineering Client ID stored!\n" +
                   "Opencord is connecting to Discord. Run /opencord status to confirm READY.\n" +
                   "Your profile will show the session title and current tool only — never prompts or file contents."
                 );
@@ -830,22 +876,24 @@
             }
 
             if (action === "status") {
-              var configuredMsg = configured ? "✅ Configured" : "❌ Not configured";
-              var clientMsg = storedClientId ? " (ID: " + storedClientId + ")" : "";
+              var configuredMsg = configured ? "✅ identity ready" : "❌ no identity";
+              var identityMsg = configured
+                ? identitySource + (storedClientId ? " (ID: " + storedClientId + ")" : "")
+                : "not configured";
               var hostMsg = lastHostEvent
                 ? lastHostEvent.type + " @ " + new Date(lastHostEvent.at).toLocaleTimeString()
                 : "none observed yet";
               var report = rpc
                 ? rpc.describe()
                 : "host event observed: " + hostMsg + "\nlocal core: running\nDiscord endpoint: not searched\nhandshake: not started\nactivity: none\nvisibility: unverified";
-              var hint = configured ? "" : "\nRun /opencord setup <ClientID> to configure.";
-              await reply("Opencord: " + configuredMsg + clientMsg + "\n" + report + hint);
+              var hint = configured ? "" : "\nRelease builds include the identity; source builds: /opencord setup <ClientID>.";
+              await reply("Opencord: " + configuredMsg + "\nidentity: " + identityMsg + "\n" + report + hint);
               return;
             }
 
             if (action === "enable") {
               if (!configured) {
-                await reply("❌ Not configured. Run /opencord setup first.");
+                await reply("❌ No Discord identity in this build. Release builds include it; source builds: /opencord setup <ClientID>.");
                 return;
               }
               if (rpc && rpc.handshaked) {
@@ -865,7 +913,7 @@
 
             if (action === "test") {
               if (!configured) {
-                await reply("❌ Not configured. Run /opencord setup first.");
+                await reply("❌ No Discord identity in this build. Release builds include it; source builds: /opencord setup <ClientID>.");
                 return;
               }
               if (!rpc || !rpc.handshaked) {
@@ -892,12 +940,13 @@
 
             await reply(
               "Opencord commands:\n" +
-              "  /opencord setup <ClientID>   — Configure your Discord Client ID\n" +
-              "  /opencord status             — Check configuration status\n" +
+              "  /opencord setup <ClientID>   — Engineering override (source builds only)\n" +
+              "  /opencord status             — Show identity and delivery stages\n" +
               "  /opencord enable             — Connect to Discord\n" +
               "  /opencord disable            — Disconnect from Discord\n" +
               "  /opencord test               — Send a test activity to Discord\n\n" +
-              "Get a Client ID at " + DISCORD_PORTAL_URL
+              "Release builds include the Opencord identity — no app or ID entry is needed.\n" +
+              "Engineering builds can use a test app from " + DISCORD_PORTAL_URL
             );
           },
         });
@@ -925,6 +974,9 @@
     buildActivity: buildActivity,
     allowlistActivity: allowlistActivity,
     candidatePipes: candidatePipes,
+    resolveClientId: resolveClientId,
+    isApplicationId: isApplicationId,
+    BUILD_CLIENT_ID: BUILD_CLIENT_ID,
     PLUGIN_VERSION: PLUGIN_VERSION,
   };
 

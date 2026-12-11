@@ -475,13 +475,8 @@
   <div class="steps">
     <div class="step">
       <div class="step-number">1</div>
-      <h3>Create a Discord App</h3>
-      <p>Discord requires every Rich Presence integration to be registered as a free application.</p>
-      <div class="code-wrap">
-        <pre><code>https://discord.com/developers/applications</code></pre>
-        <button class="copy-btn" onclick="copyText(this, 'https://discord.com/developers/applications')">Copy</button>
-      </div>
-      <p style="font-size:0.85rem; margin-top:0.75rem;">Click <strong>New Application</strong>, give it a name (e.g. "OpenCode RPC"), then go to <strong>General Information</strong> and copy the <strong>Client ID</strong>.</p>
+      <h3>Download the Release Build</h3>
+      <p>Grab <code>opencord.js</code> and <code>VERSION</code> from the latest release. The release build carries the Opencord Discord identity, so you do not create an application.</p>
     </div>
     <div class="step">
       <div class="step-number">2</div>
@@ -504,19 +499,20 @@
     </div>
     <div class="step">
       <div class="step-number">4</div>
-      <h3>Set Your Client ID</h3>
-      <p>Run the setup command inside OpenCode — no env vars, no config editing.</p>
+      <h3>Verify</h3>
+      <p>Run <code>/opencord status</code>. Expect <code>identity: build-injected</code> and, once Discord answers, <code>handshake: ready</code>.</p>
       <div class="code-wrap">
-        <pre><code class="cmd-line">/opencord setup 123456789012345678</code></pre>
-        <button class="copy-btn" onclick="copyText(this, '/opencord setup ')">Copy</button>
+        <pre><code class="cmd-line">/opencord status</code></pre>
+        <button class="copy-btn" onclick="copyText(this, '/opencord status')">Copy</button>
       </div>
-      <p style="font-size:0.85rem; margin-top:0.75rem;">Replace <code class="cmd-arg">123456789012345678</code> with your actual Client ID.</p>
     </div>
   </div>
 
   <div class="callout">
-    <h4>💡 Why a Client ID?</h4>
-    <p>Discord requires every Rich Presence integration to identify with a registered application's Client ID. You create your own free Discord app once, then paste the ID. It takes 2 minutes and never needs to be repeated.</p>
+    <h4>💡 Why no Discord app setup?</h4>
+    <p>Discord Rich Presence requires one registered application identity. The Opencord release build carries it, injected at build time, while the open-source source tree keeps only a placeholder. Install, reload, done — no Developer Portal step.</p>
+    <p style="font-size:0.85rem; margin-top:0.5rem;">Running from source? That build has no identity; use your own test app with <code>/opencord setup &lt;ClientID&gt;</code> for engineering only.</p>
+    <p style="font-size:0.85rem; margin-top:0.5rem;">Public release availability is pending Discord's written confirmation of this distribution model.</p>
   </div>
 </section>
 
@@ -532,7 +528,7 @@
     <tbody>
       <tr>
         <td><code class="cmd-col">/opencord setup &lt;ClientID&gt;</code></td>
-        <td>Store your Discord Client ID and connect to Rich Presence.</td>
+        <td>Engineering override for source builds. Release builds include the identity and need no setup.</td>
         <td><code class="cmd-col">/opencord setup 123456789012345678</code></td>
       </tr>
       <tr>
@@ -613,11 +609,11 @@
   </div>
   <div class="faq-item">
     <div class="faq-q">Do I need to reinstall when OpenCode updates? <span class="toggle">▾</span></div>
-    <div class="faq-a">No. OpenCode watches the plugins folder and reloads the plugin automatically. Your Client ID is stored in OpenCode's durable storage, so it survives reloads.</div>
+    <div class="faq-a">No. OpenCode watches the plugins folder and reloads the plugin automatically. The release build resolves its identity at load time, so it survives reloads with no setup.</div>
   </div>
   <div class="faq-item">
-    <div class="faq-q">Can I bundle one Client ID for everyone? <span class="toggle">▾</span></div>
-    <div class="faq-a">No. Discord's Terms of Service prohibits shared Client IDs — they get revoked. Every user creates their own free Discord application and runs <code>/opencord setup &lt;ID&gt;</code> once.</div>
+    <div class="faq-q">How does Opencord work without asking for a Discord app? <span class="toggle">▾</span></div>
+    <div class="faq-a">The release build carries one project-owned application identity, injected at build time. The open-source source tree contains only a placeholder, so no credential is committed. Public distribution of the shared identity is pending Discord's written confirmation; source builds can use their own test app for engineering.</div>
   </div>
   <div class="faq-item">
     <div class="faq-q">Is any data sent to a server? <span class="toggle">▾</span></div>
