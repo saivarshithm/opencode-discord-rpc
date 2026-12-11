@@ -224,13 +224,14 @@
 
     socket.on("data", function (chunk) { self.handleData(chunk); });
     socket.on("error", function (err) {
+      if (self.socket !== socket) return; // already torn down
       self.lastError = err.message;
       console.warn("[opencord v" + PLUGIN_VERSION + "] Socket error: " + err.message);
       self.teardown();
       self.scheduleReconnect();
     });
     socket.on("close", function () {
-      if (self.destroyed) return;
+      if (self.destroyed || self.socket !== socket) return; // already torn down
       self.teardown();
       self.scheduleReconnect();
     });
@@ -865,8 +866,8 @@
                 return;
               }
               if (!rpc || !rpc.handshaked) {
-                startRPC(storedClientId);
-                await reply("⚠️ Not READY yet. Opencord is reconnecting — run /opencord status in a few seconds.");
+                if (!rpc) startRPC(storedClientId);
+                await reply("⚠️ Not READY yet. Opencord is connecting — run /opencord status in a few seconds.");
                 return;
               }
               var testActivity = buildActivity({
